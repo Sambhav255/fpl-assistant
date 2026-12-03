@@ -6,13 +6,12 @@ import hashlib
 import json
 import logging
 import os
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from threading import Event, Thread
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 
 from fpl_app.storage import Store, entities, fingerprint, jobs
 
@@ -64,7 +63,73 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
     are deliberately absent from this operator health response.
     """
     with store.engine.connect() as connection:
-        job_rows = [dict(row) for row in connection.execute(select(jobs)).mappings()]
+        training_kinds = (
+            "deadline_experiment",
+            "rolling_experiment",
+            "simple_experiment",
+            "multilead_experiment",
+        )
+        counts = {
+            row[0]: row[1]
+            for row in connection.execute(
+                select(jobs.c.status, func.count()).group_by(jobs.c.status)
+            )
+        }
+        job_rows = (
+            connection.execute(
+                select(
+                    jobs.c.id,
+                    jobs.c.kind,
+                    jobs.c.status,
+                    jobs.c.progress,
+                    jobs.c.attempts,
+                    jobs.c.updated_at,
+                    jobs.c.lease_until,
+                    case(
+                        (
+                            jobs.c.kind.in_(training_kinds) & (jobs.c.status == "succeeded"),
+                            jobs.c.result["status"].as_string(),
+                        )
+                    ).label("fit_status"),
+                    case((jobs.c.status == "failed", jobs.c.error["code"].as_string())).label(
+                        "error_code"
+                    ),
+                ).where(
+                    jobs.c.status.in_(("queued", "running", "failed"))
+                    | ((jobs.c.status == "succeeded") & jobs.c.kind.in_(training_kinds))
+                )
+            )
+            .mappings()
+            .all()
+        )
+        payload = entities.c.payload
+        final_scores = connection.execute(
+            select(payload["benchmark_id"].as_string(), payload["scored_at"].as_string()).where(
+                entities.c.kind == "forecast_benchmark_outcome",
+                payload["status"].as_string() == "final",
+            )
+        ).all()
+        scores: list[str] = [row[1] for row in final_scores if row[1]]
+        scores.extend(
+            row[0]
+            for row in connection.execute(
+                select(payload["created_at"].as_string()).where(
+                    entities.c.kind == "learning_scorecard"
+                )
+            )
+            if row[0]
+        )
+        benchmarks = (
+            connection.execute(
+                select(
+                    payload["benchmark_id"].as_string().label("benchmark_id"),
+                    payload["event"].as_integer().label("event"),
+                    payload["season"].as_string().label("season"),
+                ).where(entities.c.kind == "forecast_benchmark")
+            )
+            .mappings()
+            .all()
+        )
         fits = [
             dict(row)
             for row in connection.execute(
@@ -73,7 +138,6 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
                 )
             ).mappings()
         ]
-    counts = Counter(row["status"] for row in job_rows)
     pending = [
         {key: row[key] for key in ("id", "kind", "status", "progress", "attempts", "updated_at")}
         | {
@@ -115,11 +179,6 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
         except (ValueError, TypeError, KeyError):
             # A corrupted receipt must not be presented as a successful check.
             finality = None
-    scores = [
-        row["scored_at"]
-        for row in store.list("forecast_benchmark_outcome")
-        if row.get("status") == "final" and row.get("scored_at")
-    ] + [row["created_at"] for row in store.list("learning_scorecard") if row.get("created_at")]
     fit_receipts = [
         {
             "observed_at": row["updated_at"],
@@ -129,18 +188,7 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
         for row in fits
     ]
     for row in job_rows:
-        result = row.get("result") or {}
-        if (
-            row["status"] == "succeeded"
-            and row["kind"]
-            in {
-                "deadline_experiment",
-                "rolling_experiment",
-                "simple_experiment",
-                "multilead_experiment",
-            }
-            and result.get("status") in {"evaluated", "evaluated_research", "trained"}
-        ):
+        if row["fit_status"] in {"evaluated", "evaluated_research", "trained"}:
             fit_receipts.append(
                 {
                     "observed_at": row["updated_at"],
@@ -149,12 +197,7 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
                 }
             )
     fit = max(fit_receipts, key=lambda row: _instant(row["observed_at"]), default=None)
-    benchmarks = store.list("forecast_benchmark")
-    scored_ids = {
-        row["benchmark_id"]
-        for row in store.list("forecast_benchmark_outcome")
-        if row.get("status") == "final"
-    }
+    scored_ids = {identifier for identifier, _ in final_scores}
     awaiting = [row for row in benchmarks if row["benchmark_id"] not in scored_ids]
     finalized_events = set(finality["finalized_events"]) if finality else set()
     ready = (
@@ -198,7 +241,7 @@ def learning_activity(store: Store, *, now: datetime, worker_available: bool) ->
             "id": failed[-1]["id"],
             "kind": failed[-1]["kind"],
             "updated_at": failed[-1]["updated_at"],
-            "code": (failed[-1].get("error") or {}).get("code"),
+            "code": failed[-1]["error_code"],
         },
         "unscored_benchmark_count": len(awaiting),
         "next_action": action,

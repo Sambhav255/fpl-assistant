@@ -30,28 +30,33 @@ def features(elements, event):
     weeks = event - 1
     matrix = []
     for p in elements:
-        pos = p["element_type"]
-        matrix.append(
-            [
-                float(p["ep_next"]),
-                p["total_points"] / weeks,
-                p["minutes"] / weeks,
-                p["starts"] / weeks,
-                (
-                    float(p["expected_goals"]) * {1: 6, 2: 6, 3: 5, 4: 4}[pos]
-                    + 3 * float(p["expected_assists"])
-                )
-                / weeks,
-                p["defensive_contribution"] / weeks,
-                p["saves"] / weeks,
-                float(p["form"]),
-                p["penalties_order"] == 1,
-                p["corners_and_indirect_freekicks_order"] == 1,
-                pos == 1,
-                pos == 2,
-                pos == 3,
-            ]
-        )
+        try:
+            pos = p["element_type"]
+            matrix.append(
+                [
+                    float(p["ep_next"]),
+                    p["total_points"] / weeks,
+                    p["minutes"] / weeks,
+                    p["starts"] / weeks,
+                    (
+                        float(p["expected_goals"]) * {1: 6, 2: 6, 3: 5, 4: 4}[pos]
+                        + 3 * float(p["expected_assists"])
+                    )
+                    / weeks,
+                    p["defensive_contribution"] / weeks,
+                    p["saves"] / weeks,
+                    float(p["form"]),
+                    p["penalties_order"] == 1,
+                    p["corners_and_indirect_freekicks_order"] == 1,
+                    pos == 1,
+                    pos == 2,
+                    pos == 3,
+                ]
+            )
+        except (TypeError, KeyError, ValueError) as exc:
+            raise ValueError(
+                f"Missing or invalid deadline features for player {p.get('id', 'unknown')}"
+            ) from exc
     result = np.asarray(matrix, dtype=float)
     if not len(result) or not np.isfinite(result).all():
         raise ValueError("Missing or nonfinite deadline features")

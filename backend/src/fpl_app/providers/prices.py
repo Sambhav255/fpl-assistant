@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from fpl_app.contracts import ManagerState
 from fpl_app.domain.rules import selling_price
+from fpl_app.providers import Provider, team_id
 
 PROVENANCE = "published_gameweek_price_estimate"
 
@@ -78,3 +81,16 @@ def suggest_selling_prices(
             }
         )
     return suggestions, missing
+
+
+def public_price_estimates(source: Provider, state: ManagerState, data: dict):
+    identifier = team_id(state.team_id)
+    markets = {p["player_id"]: p["market_price_units"] for p in data["players"]}
+    history = json.loads(source.fetch(f"entry/{identifier}/history/")["raw"])
+    transfers = json.loads(source.fetch(f"entry/{identifier}/transfers/")["raw"])
+    player_ids = [pick.player_id for pick in state.picks]
+    histories = {
+        pid: json.loads(source.fetch(f"element-summary/{team_id(pid)}/")["raw"])["history"]
+        for pid in player_ids
+    }
+    return suggest_selling_prices(player_ids, markets, transfers, history, histories)

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +21,17 @@ from fpl_app.learning.forecast_benchmark import make_benchmark
 from fpl_app.models.baseline import baseline_run
 from fpl_app.optimisation import recommend
 from fpl_app.providers import Provider, demo
+from fpl_app.providers.prices import public_price_estimates
 from fpl_app.storage import Store, fingerprint, utcnow
+
+
+class SaleConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    market_price_units: int = Field(ge=0)
+    selling_price_units: int | None = Field(default=None, ge=0)
+
+
+Chip = Literal["none", "bench_boost", "triple_captain", "free_hit", "wildcard"]
 
 
 class Squad(BaseModel):
@@ -32,13 +43,14 @@ class Squad(BaseModel):
     free_transfers_at_event_start: int | None = Field(default=None, ge=1, le=5)
     transfers_made_this_event: int | None = Field(default=None, ge=0)
     confirmed_hit_points: int | None = Field(default=None, ge=0)
-    current_chip: (
-        Literal["none", "bench_boost", "triple_captain", "free_hit", "wildcard"] | None
-    ) = None
-    selling_prices: dict[str, int] = Field(default_factory=dict)
+    current_chip: Chip | None = None
+    data_mode: Literal["demo", "live"] | None = None
+    selling_prices: dict[str, SaleConfirmation | int] = Field(default_factory=dict)
 
 
 def uploaded(squad, data):
+    if squad.data_mode is not None and squad.data_mode != data["data_mode"]:
+        raise ValueError("The squad file belongs to a different data mode")
     if squad.season != "2026/27" or squad.gameweek != data["next_event"]:
         raise ValueError("Review the uploaded squad for the current season and gameweek")
     if set(squad.selling_prices) - set(map(str, squad.player_ids)):
@@ -48,15 +60,22 @@ def uploaded(squad, data):
     for pos, player in enumerate(squad.player_ids, 1):
         if player not in market:
             raise ValueError("Uploaded squad contains an unknown player ID")
-        price = squad.selling_prices.get(str(player))
-        if price is not None and not 0 <= price <= market[player]:
-            raise ValueError("Selling price outside the current market range")
+        confirmation = squad.selling_prices.get(str(player))
+        # Old files recorded no market observation. Keep the lineup available,
+        # but require a new confirmation before using those prices for transfers.
+        price = None
+        anchor = None
+        if isinstance(confirmation, SaleConfirmation):
+            price = confirmation.selling_price_units
+            anchor = confirmation.market_price_units
+            if price is not None and price > anchor:
+                raise ValueError("Selling price outside the confirmed market range")
         picks.append(
             Pick(
                 player_id=player,
                 position=pos,
                 selling_price_units=price,
-                selling_price_market_units=market[player] if price is not None else None,
+                selling_price_market_units=anchor,
                 selling_price_provenance="user_confirmed" if price is not None else "unknown",
             )
         )
@@ -77,6 +96,36 @@ def uploaded(squad, data):
             }
         ),
     )
+
+
+def save_squad(path: Path, state: ManagerState, data: dict) -> None:
+    market = {p["player_id"]: p["market_price_units"] for p in data["players"]}
+    draft = Squad.model_validate(
+        {
+            "player_ids": [p.player_id for p in state.picks],
+            "season": state.season,
+            "gameweek": state.next_event,
+            "data_mode": state.data_mode,
+            "bank_units": state.bank_units,
+            "free_transfers_at_event_start": state.free_transfers_at_event_start,
+            "transfers_made_this_event": state.transfers_made_this_event,
+            "confirmed_hit_points": state.confirmed_hit_points,
+            "current_chip": (state.current_chip or "none")
+            if state.current_chip_confirmed
+            else None,
+            "selling_prices": {
+                str(p.player_id): SaleConfirmation(
+                    market_price_units=market[p.player_id],
+                    selling_price_units=p.selling_price_units,
+                )
+                for p in state.picks
+            },
+        }
+    )
+    content = draft.model_dump_json(indent=2) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as out:
+        out.write(content)
 
 
 def synthetic_elements(players, event):
@@ -135,6 +184,19 @@ def freeze(store, data, totals, players):
     )
     store.put("forecast_benchmark", benchmark["benchmark_id"], benchmark, expected=0)
     return benchmark["benchmark_id"]
+
+
+def captain_votes(lineups, names):
+    """Show agreement among fitted forecasts, excluding derived and reference streams."""
+    voters: dict[int, list[str]] = {}
+    for model, lineup in lineups.items():
+        if model in {"baseline", "official", "equal_mean"}:
+            continue
+        voters.setdefault(lineup["captain"], []).append(model)
+    return [
+        {"player_id": player, "name": names[player], "models": methods}
+        for player, methods in sorted(voters.items(), key=lambda item: (-len(item[1]), item[0]))
+    ]
 
 
 def analyse(state, data, elements, method, freeze_store=None):
@@ -202,7 +264,7 @@ def analyse(state, data, elements, method, freeze_store=None):
         state,
         players,
         run,
-        Settings(horizon_events=1, solver_time_limit_seconds=5),
+        Settings(horizon_events=1, solver_time_limit_seconds=15),
         lineup_only=not transfer_ready,
     )
     best = max([rec.baseline_plan, *rec.alternatives], key=lambda p: p.net_points)
@@ -228,6 +290,7 @@ def analyse(state, data, elements, method, freeze_store=None):
             for p in state.picks
         ],
         "lineups": lineups,
+        "fitted_model_captains": captain_votes(lineups, names),
         "player_names": {
             i: names[i]
             for i in set(best.lineup["starters"] + best.lineup["bench"])
@@ -263,10 +326,10 @@ def run(args):
                 ],
             }
         if args.team:
-            state = provider.import_team(args.team)
+            state = provider.import_team(args.team, force=True)
             data = store.get("dataset", state.snapshot_id)
         else:
-            data = provider.refresh()
+            data = provider.refresh(force=True)
         boot = json.loads(store.snapshot(data["bootstrap_snapshot_id"])["raw"])
         deadline = next(e for e in boot["events"] if e["is_next"])
         first = next(e for e in boot["events"] if e["id"] == 1)
@@ -279,7 +342,36 @@ def run(args):
         state = uploaded(squad, data)
     if not state.current_chip_confirmed:
         state.warnings.append("Lineup assumes no active chip until confirmed.")
-    return analyse(state, data, elements, args.model, store if args.freeze else None)
+    report = analyse(state, data, elements, args.model, store if args.freeze else None)
+    if not args.demo and args.team:
+        # These are public historical observations, not current financial confirmations.
+        snapshot = store.latest(f"entry/{state.team_id}/event/{state.public_source_event}/picks/")
+        if snapshot:
+            picks = json.loads(snapshot["raw"])
+            history = picks.get("entry_history") or {}
+            report["last_deadline"] = {
+                "event": state.public_source_event,
+                "active_chip": picks.get("active_chip"),
+                "bank_units": history.get("bank"),
+                "transfers": history.get("event_transfers"),
+                "hit_points": history.get("event_transfers_cost"),
+            }
+        if report.get("last_deadline", {}).get("active_chip") == "freehit":
+            report["warnings"].append(
+                "Last deadline was a temporary Free Hit squad. Supply the current persistent squad before acting."
+            )
+        if getattr(args, "estimate_prices", False):
+            try:
+                estimates, missing = public_price_estimates(provider, state, data)
+                report["price_estimates"] = {"suggestions": estimates, "missing": missing}
+            except (httpx.HTTPError, ValueError, KeyError):
+                report["warnings"].append(
+                    "Public price estimates are unavailable. Confirm selling prices in FPL."
+                )
+    if getattr(args, "save_squad", None):
+        save_squad(args.save_squad, state, data)
+        report["saved_squad"] = str(args.save_squad)
+    return report
 
 
 def render(report):
@@ -291,11 +383,30 @@ def render(report):
         "Starting XI: " + ", ".join(names[i] for i in lineup["starters"]),
         f"Captain: {names[lineup['captain']]} | Vice: {names[lineup['vice_captain']]}",
         "Bench: " + ", ".join(names[i] for i in lineup["bench"]),
-        f"Keep {report['keep_net']:.2f} | Suggested {plan['net_points']:.2f} projected net points",
     ]
+    if report["transfer_analysis"]:
+        lines.append(
+            f"Keep {report['keep_net']:.2f} | Suggested {plan['net_points']:.2f} projected net points"
+        )
+    else:
+        lines.append(f"Current lineup: {lineup['expected_points']:.2f} projected points")
+    lines.append("Captain choices for the current squad (seven fitted models):")
+    for vote in report["fitted_model_captains"]:
+        lines.append(f"  {vote['name']} — {', '.join(vote['models'])}")
     for action in plan["actions"]:
         if "out" in action and "in" in action:
             lines.append(f"Transfer: {names[action['out']]} → {names[action['in']]}")
+    if "last_deadline" in report:
+        prior = report["last_deadline"]
+        lines.append(f"Public deadline squad: GW{prior['event']}. Confirm any subsequent moves.")
+    if "price_estimates" in report:
+        lines.append(
+            "Estimated selling prices from public history; confirm on the FPL Transfers page:"
+        )
+        for item in report["price_estimates"]["suggestions"]:
+            lines.append(f"  {names[item['player_id']]}: £{item['selling_price_units'] / 10:.1f}m")
+    if "saved_squad" in report:
+        lines.append("Local squad file: " + report["saved_squad"])
     if report["missing"]:
         lines.append("Lineup only. To compare transfers: " + ", ".join(report["missing"]))
     lines.extend(
@@ -336,7 +447,22 @@ def main():
         action="store_true",
         help="Save the full live player forecast locally for finalized scoring",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--save-squad",
+        type=Path,
+        metavar="NEW_FILE",
+        help="Save an editable squad from --team or --demo without overwriting an existing file",
+    )
+    parser.add_argument(
+        "--estimate-prices",
+        action="store_true",
+        help="With --team, fetch approximate selling prices from public histories for review",
+    )
+    args = parser.parse_args(None if sys.argv[1:] else ["--demo"])
+    if args.estimate_prices and not args.team:
+        parser.error("--estimate-prices requires --team")
+    if args.save_squad and (args.squad or args.catalogue or not (args.team or args.demo)):
+        parser.error("--save-squad requires --team or --demo")
     if args.freeze and (args.demo or args.catalogue):
         parser.error("--freeze requires a live squad or team")
     if (

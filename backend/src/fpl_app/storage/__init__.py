@@ -156,6 +156,12 @@ class Store:
                 raise ValueError("Database schema newer than this application")
             if not applied:
                 connection.execute(insert(versions).values(version=1))
+            # Existing v1 stores can hold gigabytes of source blobs. Build the
+            # lookup index once, under the same lock used by API and worker startup.
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_snapshots_latest "
+                "ON source_snapshots(resource, data_mode, validation_status, captured_at DESC, id DESC)"
+            )
 
     def get(self, kind: str, identifier: str | int) -> dict[str, Any]:
         with self.engine.connect() as connection:
@@ -437,7 +443,7 @@ class Store:
                         snapshots.c.data_mode == mode,
                         snapshots.c.validation_status == "valid",
                     )
-                    .order_by(snapshots.c.captured_at.desc())
+                    .order_by(snapshots.c.captured_at.desc(), snapshots.c.id.desc())
                     .limit(1)
                 )
                 .mappings()

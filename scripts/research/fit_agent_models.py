@@ -63,23 +63,34 @@ def export_forest(name, fitted):
 
     return {
         "bias": 0,
-        "trees": [
-            lgb(t["tree_structure"]) for t in fitted.booster_.dump_model()["tree_info"]
-        ],
+        "trees": [lgb(t["tree_structure"]) for t in fitted.booster_.dump_model()["tree_info"]],
     }
 
 
-def fit(train, target, events, test, output):
+def fit(train, target, events, test, output, ridge_challenger=False):
     weights = {"features": FEATURES, "ridge": {}, "forests": {}}
     predictions = {}
-    for name, count in [("calibrated", 2), ("enriched", len(FEATURES))]:
+    specifications = [("calibrated", 2), ("enriched", len(FEATURES))]
+    if ridge_challenger:
+        specifications.append(("enriched_recency", len(FEATURES)))
+    for name, count in specifications:
         x = train[:, :count]
         scale = StandardScaler().fit(x)
-        model = Ridge(alpha=100).fit(scale.transform(x), target)
+        sample_weight = 0.85 ** (events.max() - events) if name == "enriched_recency" else None
+        if sample_weight is not None:
+            # Preserve total weight so the penalty stays comparable across fits.
+            sample_weight = sample_weight / sample_weight.mean()
+        model = Ridge(alpha=100).fit(scale.transform(x), target, sample_weight=sample_weight)
         coef = model.coef_ / scale.scale_
         bias = model.intercept_ - scale.mean_ @ coef
         weights["ridge"][name] = {"coef": coef.tolist(), "intercept": bias}
         predictions[name] = test[:, :count] @ coef + bias
+    if ridge_challenger:
+        if output:
+            (output / "challenger.json").write_text(
+                json.dumps(weights["ridge"]["enriched_recency"]) + "\n"
+            )
+        return predictions
     for name in (
         "catboost",
         "catboost_recency",
@@ -89,9 +100,7 @@ def fit(train, target, events, test, output):
     ):
         model = _point_model(name, PARAMS)
         kwargs = (
-            {"sample_weight": 0.85 ** (events.max() - events)}
-            if name == "catboost_recency"
-            else {}
+            {"sample_weight": 0.85 ** (events.max() - events)} if name == "catboost_recency" else {}
         )
         model.fit(train, target, **kwargs)
         expected = model.predict(test)
@@ -115,9 +124,7 @@ def fit(train, target, events, test, output):
         predictions[name] = expected
     predictions["equal_mean"] = np.mean(list(predictions.values()), axis=0)
     if output:
-        (output / "fits.json").write_text(
-            json.dumps(weights, separators=(",", ":")) + "\n"
-        )
+        (output / "fits.json").write_text(json.dumps(weights, separators=(",", ":")) + "\n")
     return predictions
 
 
@@ -126,6 +133,11 @@ def main():
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--ridge-challenger",
+        action="store_true",
+        help="Evaluate a recency-weighted ridge alongside the original ridges; writes research outputs only",
+    )
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     sources = json.loads(args.manifest.read_text())
@@ -154,7 +166,9 @@ def main():
         final = str(event) not in sources["outcomes"]
         if len(panels) >= 2:
             train, labels, events = (np.concatenate(a) for a in zip(*panels))
-            preds = fit(train, labels, events, x, args.output if final else None)
+            preds = fit(
+                train, labels, events, x, args.output if final else None, args.ridge_challenger
+            )
         if final:
             assert event == max(map(int, sources["bootstrap"]))
             break
@@ -196,7 +210,9 @@ def main():
                 trained_through=12,
                 events=sorted(map(int, sources["outcomes"])),
                 source_sha256=hashes,
-                parameters=PARAMS,
+                parameters={"ridge_alpha": 100, "recency_decay": 0.85}
+                if args.ridge_challenger
+                else PARAMS,
                 rows=sum(len(p[0]) for p in panels),
             ),
             indent=2,

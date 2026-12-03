@@ -1,11 +1,25 @@
 # Changelog
 
-## Unreleased · agent edition
+## Unreleased
+
+- Lineup-only reports show projected lineup points. The Keep and Suggested comparison appears when transfer analysis is available.
+
+- Added the `fpl-assistant` command, editable team-ID imports and optional public-history sale estimates. Saved squads require fresh confirmation when a player’s market price changes.
+- Published pooled GW9–12 scores and a time-weighted ridge experiment. The existing default retains lower error than the challenger.
+
+- Unified the public name as **FPL Assistant** across the README, both agent skills, the squad guide and CI.
+- Rewrote onboarding around one copy-paste prompt, the actual synthetic result, the real-team path and the limits of missing finances.
+- Documented the prediction target, all nine forecast scores, the default expanded-ridge plan model and the claim boundaries for captain votes, strategy gains and the separate weekly study.
+- See which of the seven fitted models choose each captain for the current squad.
+- The CLI uses the default 15-second solver budget, so a cold first demo does not time out before evaluating the documented transfer comparison.
+- Runtime setup omits development tools. CI exercises the downloadable source in a fresh environment.
+- Health checks read compact job and scoring metadata. Existing stores gain an index for the latest official snapshot when the app next opens them.
+
+## First agent edition
 
 - Run locally from a coding agent or terminal using a team ID or squad file. The public edition now ships without the web interface.
 - Added seven fitted deadline models, model-by-model lineups, an ensemble and retrospective scorecards.
 - The planner supports one-gameweek transfer comparisons with confirmed finances.
-
 
 ## Initial public edition
 

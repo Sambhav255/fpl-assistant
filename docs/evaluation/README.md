@@ -2,6 +2,14 @@
 
 All reported errors are in FPL points per player-gameweek. Lower MAE (mean absolute error) and RMSE (root mean squared error) are better. RMSE puts more weight on larger misses.
 
+## Four-week benchmark
+
+Pooling all 2,685 player-gameweeks across GW9–12 gives expanded ridge RMSE 2.0648 and MAE 1.0762. Official FPL scored 2.2015 and 1.1121. Pool MAE by weighting fold MAE by row count. For pooled RMSE, weight squared fold RMSE by row count, average and take the square root. [Released model fold scores](deadline-folds.csv)
+
+We also tested whether emphasizing recent form in the **training rows** would improve the expanded ridge. Each earlier row received weight 0.85 raised to its age in gameweeks relative to the latest training week. Weights were normalized to mean one to preserve the penalty scale. The challenger scored 2.0653 RMSE and 1.0765 MAE on the same rows. The default stays unchanged. Reproduce the experiment by adding `--ridge-challenger` to the refit command below with a fresh output directory. [Challenger and comparator fold scores](recency-ridge-folds.csv)
+
+## Single-gameweek detail
+
 | GW12 forecast | All 674 players RMSE | 155 regulars MAE | 155 regulars RMSE |
 | --- | ---: | ---: | ---: |
 | Official FPL `ep_next` | 2.320 | 2.598 | 3.472 |
@@ -13,11 +21,22 @@ All reported errors are in FPL points per player-gameweek. Lower MAE (mean absol
 
 Regulars had averaged at least 60 minutes **before** the target gameweek. GW12's ten highest-ranked regulars by expanded ridge averaged 5.4 actual points versus 4.5 for official FPL. In GW9 the comparable figures were 5.3 and 5.7. Four weeks offer little evidence about captaincy. The complete table includes every method, week and cohort. [Fold scores](deadline-folds.csv)
 
+## How to read the comparison
+
+- **Retrospective, not prospective.** The GW9–12 test weeks were known when the study was designed. The scores show whether fixed procedures generalise across those earlier events; they are not a pre-registered future win. The GW14 freeze is the next prospective check.
+- **Chronological splits.** GW9 was fit on GW6 and 7; each later test event added the previous measured event. GW8 had no matching deadline capture. The six measured training events are GW6, 7, 9, 10, 11 and 12.
+- **Training-only preprocessing.** The ridge standardisation was fit on training rows and then applied to the test rows. Tree models also fit only on those earlier rows.
+- **Deadline timing.** Features come from the official pre-deadline snapshot. Outcomes were retrieved later and are never inputs to the same prediction.
+- **Fixed weights.** The distributed assets refit once on all six measured events and stay fixed. A new official snapshot changes the inputs and scores; it does not silently retrain the release.
+- **Captain votes are agreement.** The CLI groups the seven fitted models by captain. Different functional forms and feature sensitivities can choose different players. A vote count is not a calibrated probability and does not establish a captaincy edge.
+- **Double gameweeks.** The planner uses one player-event estimate split across the scheduled fixtures. That split is an accounting approximation, not an extra forecast or a second availability adjustment.
+- **Different study, different claim.** The portable deadline fits reported above are not the earlier frozen weekly study, whose scores appear below. Their models, inputs and training windows are not interchangeable.
+
 ## What was trained
 
 The two ridge specifications use standardized inputs and penalty 100. The expanded fits add minutes, starts, position, attacking contribution, defensive contribution, set-piece roles, saves and form to official expected points and season points per elapsed week. CatBoost, recency-weighted CatBoost, Extra Trees, histogram boosting and LightGBM are additional deadline-feature fits for this distribution. Their training configurations reuse the project's weekly model constructors. The ensemble weights all seven equally. Outputs are unconditional mean points. They do not supply prediction intervals.
 
-For each of GW9–12, fit only on earlier measured events in GW6, 7, 9, 10, 11 and 12. GW8 had no matching deadline capture. Finalized outcomes were retrieved later. All four test weeks were known during research design, so this is retrospective evaluation. Final distributed weights refit on all six events. [Frozen original GW13 ridge predictions](frozen-gw13-ridges.csv) provide the first prospective check for those two configurations. GW13 was still pending official finalization at release preparation. The retrospective scores for the other five deadline fits cannot be relabelled as pre-deadline GW13 results.
+The chronological test panels are explicit. GW9 was fit on GW6 and 7; GW10 added GW9; GW11 added GW10; GW12 added GW11. GW8 had no matching deadline capture and was omitted. Finalized outcomes were retrieved later. All four test weeks were known during research design, so this is retrospective evaluation. Final distributed weights refit on all six measured events. [Frozen original GW13 ridge predictions](frozen-gw13-ridges.csv) provide the first prospective check for those two configurations. GW13 was still pending official finalization at release preparation. The retrospective scores for the other five deadline fits cannot be relabelled as pre-deadline GW13 results.
 
 The research fold evaluator zeros explicitly ruled-out players. The runtime also zeros blanks using current fixtures. For double gameweeks the planner consumes one player-event estimate split over the scheduled fixtures; the split is an accounting approximation. No second availability multiplier is applied. The portable tree representation was compared with native estimator predictions during export. [Training parameters and source hashes](../../backend/src/fpl_app/agent/assets/training.json) · [Refit script](../../scripts/research/fit_agent_models.py) · [Snapshot manifest](inputs.json)
 
@@ -31,11 +50,15 @@ uv run --locked --extra research --project backend python scripts/research/fit_a
 
 An earlier full-universe fixture-feature tournament froze competing forecasts before GW12. Among 674 players, its ridge scored 2.103 RMSE, recency CatBoost 2.109, and approximate football baseline 2.262. These are different fitted models and inputs from the portable deadline models. [Selected frozen stream scores](frozen-gw12.csv)
 
-The planner checks lineup legality, transfer costs, available budget and hits. Its gain over Keep is the selected model's **expected** gain. The replay tooling can score strategies from identical starting squads, finances and deadlines once outcomes finalize. The available same-state strategy comparison used synthetic outcomes. There is no measured victory over other public or paid planners. [Replay comparison command](../../scripts/research/compare_paper_policies.py)
+The planner checks lineup legality, transfer costs, available budget and hits. Its gain over Keep is the selected model's **expected** gain. The replay tooling can score strategies from identical starting squads, finances and deadlines once outcomes finalize. The available same-state strategy comparison used synthetic outcomes.
+
+A realized strategy comparison would need the same initial squad, finances, deadlines, hit accounting and decision rules. A claim about beating another tool would additionally need legitimately obtained predictions recorded before the same deadline with matched coverage and finalized outcomes. Neither comparison exists in this release. There is no measured victory over other public or paid planners and no rank guarantee. [Replay comparison command](../../scripts/research/compare_paper_policies.py)
 
 ## Next prospective comparison
 
 The public GW14 freeze contains ten point estimates for every one of 677 players. The receipt records the creation time, target deadline, source hashes, fitted-weight hashes and CSV digest. No manager or simulated squad is included. Compare all-player errors after official results are final. Report each method, including those that lose to official FPL. [GW14 predictions](gw14-forecasts.csv) · [Freeze receipt](gw14-receipt.json)
+
+**Finalization check, 3 December 2026:** GW13 was current with `finished=false` and `data_checked=false`; GW14 was next with the same pending flags. The GW14 deadline is 5 December 2026 at 11:00 UTC. Recheck the official flags after the event, score only finalized matched outcomes, report coverage including losses, and record the scoring date before presenting any result.
 
 To capture a future forecast, add `--freeze` to a live CLI run. It stores the full player universe locally and returns a benchmark ID. On the same machine and data directory, check the result once the event finishes:
 

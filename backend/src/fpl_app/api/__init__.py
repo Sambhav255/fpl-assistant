@@ -1,6 +1,5 @@
 """Local advisory API. Provider access occurs only on the backend."""
 
-import json
 import uuid
 from datetime import UTC
 from typing import Annotated, Any, Literal
@@ -464,29 +463,14 @@ def create_app(store: Store | None = None, provider: Provider | None = None) -> 
     )
     def selling_price_suggestions(team_id: int) -> SellingPriceSuggestions:
         from fpl_app.providers import team_id as parse_team_id
-        from fpl_app.providers.prices import suggest_selling_prices
+        from fpl_app.providers.prices import public_price_estimates
 
         identifier = parse_team_id(team_id)
         state = get_state(identifier)
         data = current_data(state.data_mode)
         if state.snapshot_id != data["snapshot_id"]:
             raise Conflict("Selling-price estimate requires the current snapshot")
-        markets = {p["player_id"]: p["market_price_units"] for p in data["players"]}
-        history = json.loads(source.fetch(f"entry/{identifier}/history/")["raw"])
-        transfers = json.loads(source.fetch(f"entry/{identifier}/transfers/")["raw"])
-        element_histories = {}
-        for pick in state.picks:
-            if type(pick.player_id) is not int or pick.player_id < 1:
-                raise ValueError("Invalid squad player")
-            summary = json.loads(source.fetch(f"element-summary/{pick.player_id}/")["raw"])
-            element_histories[pick.player_id] = summary["history"]
-        suggestions, missing = suggest_selling_prices(
-            [pick.player_id for pick in state.picks],
-            markets,
-            transfers,
-            history,
-            element_histories,
-        )
+        suggestions, missing = public_price_estimates(source, state, data)
         return SellingPriceSuggestions(
             team_id=identifier,
             provenance="published_gameweek_price_estimate",

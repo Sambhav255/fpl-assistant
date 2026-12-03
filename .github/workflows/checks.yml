@@ -33,5 +33,10 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
           uv run mypy src
-      - name: Offline agent run
-        run: uv run --locked --project backend python -m fpl_app.agent.cli --demo
+      - name: Test the exported source as a new user
+        run: |
+          unzip -q dist/fpl-assistant-source.zip -d "$RUNNER_TEMP/fpl-assistant-release"
+          cd "$RUNNER_TEMP/fpl-assistant-release/fpl-assistant"
+          uv sync --no-dev --locked --project backend
+          uv run --offline --no-dev --locked --project backend fpl-assistant --demo --save-squad data/demo.json
+          uv run --offline --no-dev --locked --project backend fpl-assistant --demo --squad data/demo.json

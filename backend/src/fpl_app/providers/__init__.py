@@ -253,13 +253,13 @@ class Provider:
             "source_cutoff": snapshot["available_at"],
         }
 
-    def import_team(self, value: int | str) -> ManagerState:
+    def import_team(self, value: int | str, *, force: bool = False) -> ManagerState:
         identifier = team_id(value)
-        data = self.refresh()
+        data = self.refresh(force=force)
         event = data["next_event"] - 1
         if event < 1:
             raise ValueError("No completed public deadline squad available")
-        source = self.fetch(f"entry/{identifier}/event/{event}/picks/")
+        source = self.fetch(f"entry/{identifier}/event/{event}/picks/", force)
         picks = json.loads(source["raw"])["picks"]
         return ManagerState(
             team_id=identifier,

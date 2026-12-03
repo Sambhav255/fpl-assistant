@@ -7,7 +7,7 @@ about: Report an installation, import or planner problem
 
 **Steps to reproduce with the synthetic demo**
 
-**Environment** (operating system, Node, Python, uv and project version)
+**Environment** (operating system, Python, uv, agent and project version)
 
 **Relevant error or screenshot**
 

@@ -1,0 +1,32 @@
+{
+  "season": "2026/27",
+  "event": 14,
+  "published_at": "2026-12-03T00:13:41.488128+00:00",
+  "deadline": "2026-12-05T11:00:00Z",
+  "benchmark_id": "f5be81a75f221c582087affeb8b67c22c4d92a0a0dd01e2069a9b771f8928042",
+  "sources": [
+    {
+      "id": "69bdf8e0c2444db6baff4ab535c7d81c",
+      "resource": "bootstrap-static/",
+      "available_at": "2026-12-03T00:11:43.827708+00:00",
+      "payload_sha256": "e381f72963a7ee6d25fe5f8bc3b05aaf9fbefffa3db556b205cb13db6af7962f"
+    },
+    {
+      "id": "d9ee1ed45b9346d4b044a4cb675cc3eb",
+      "resource": "fixtures/",
+      "available_at": "2026-12-03T00:11:43.925178+00:00",
+      "payload_sha256": "d49b8457925acab83e22f6595008b63311348a8f840cee8db248bc0e59771fa6"
+    }
+  ],
+  "protocol": {
+    "study_id": "portable-deadline-v1",
+    "weights_sha256": {
+      "training.json": "95335e6d52e9d1e71b2001ccfa30a84f2257a308632a195f911b2ca376368bef",
+      "catboost.json": "f7f771bebcbf2cca4837287a287745824cbac818b7daf19e6b0d7a33e4a80f47",
+      "catboost_recency.json": "913884b764f19f9013c4fb7e46bbe70fb290a2638adf7e7c6cae3cf61b888746",
+      "fits.json": "dbbcb8e4c5bf675331406972e273140a00b02453fa1fded54385d9e9800f00da"
+    },
+    "target": "event_points"
+  },
+  "csv_sha256": "e4edc1f697f7532e4da9dab351a65c82c1fc765f2800aa3cd7d9e8d62e091129"
+}

@@ -4,8 +4,8 @@ Run commands from the repository root unless a command explicitly changes direct
 
 | Area                         | Entry points                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Local app                    | `dev.sh`, `dev.py`                                                                                                        |
-| Verification                 | `check.sh`, `smoke.py`, `live_smoke.py`, `generate_api.py`                                                                |
+| Local app                    | `uv run --project backend python -m fpl_app.agent.cli --help`                                                                                                        |
+| Verification                 | `check.sh`, `smoke.py`, `live_smoke.py`                                                                |
 | Source packaging             | `export_source.py`                                                                                                        |
 | Official collection          | `collect_football.py`                                                                                                     |
 | Football fitting and serving | `train_current_football.py`, `prepare_football_forecast.py`, `release_football_shadow.py`, `prepare_advanced_forecast.py` |

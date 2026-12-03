@@ -1,45 +1,35 @@
-# Touchline · FPL Assistant
+# Touchline · FPL forecasts for coding agents
 
-Should you use a free transfer this week or roll it? Run FPL Assistant on your computer to compare your current squad with transfer options, see projected points after hits, and save a starting XI, captain and bench. The planner checks each recommendation against the squad and season rules. You make the final moves on the official FPL site.
+Give your agent your Fantasy Premier League team and ask **“Should I roll my transfer, and who should I captain?”** Touchline runs seven fitted points models on your computer, compares their predictions with official FPL expected points, and checks a one-gameweek plan against squad and transfer rules.
 
-![FPL Assistant planner showing the suggested synthetic starting XI, projected points and captaincy on the pitch](docs/images/demo-planner.png)
+## Try it
 
-[Try the demo](#try-the-demo) · [Import your squad](#plan-for-your-own-squad) · [Contribute](CONTRIBUTING.md)
+Download this repository using **Code → Download ZIP** and extract it, or clone it. Open the folder in Codex, Claude Code, Cursor or another agent with local terminal access. Paste this:
 
-## Try the demo
+> Use this project's fpl-planner skill. Set up the locked Python environment and run the offline demo. Show my starting XI, who the models disagree on for captain, and whether a transfer improves projected points after hits.
 
-Download and extract this repository using **Code → Download ZIP**, or clone it. Open a terminal in the folder containing this README. On macOS or Linux, use Bash, Node.js 22 with npm, Python 3.12 and uv. On Windows, use a Linux shell in WSL. [Node.js downloads](https://nodejs.org/en/download) · [uv installation](https://docs.astral.sh/uv/getting-started/installation/)
+Then give the agent your **team ID, official Points URL, or squad screenshot**. It can look up player IDs and ask for the missing details. Public imports show the last deadline squad. Personal selling prices, bank, moves already made and active chips affect transfer feasibility. No FPL password is required.
+
+To run it directly, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run one command from the project folder. uv selects Python 3.12 and installs the pinned environment on first use.
 
 ```sh
-(cd backend && uv sync --locked)
-(cd apps/web && npm ci)
-bash scripts/dev.sh
+uv run --locked --project backend python -m fpl_app.agent.cli --demo
 ```
 
-Open [FPL Assistant](http://127.0.0.1:3000), select **Explore synthetic demo**, then open **Planner**. Pick a horizon and a transfer limit, select **Run analysis**, and compare the best move the solver found with keeping the current squad. Use **Save this-week plan** to revisit the result. After installing the dependencies you can try the demo offline. Ctrl-C stops the web app, API and worker together.
+Replace `--demo` with `--team YOUR_TEAM_ID` or `--squad data/squad.json`. Add `--json` for a structured report, or `--model catboost` to see how that model changes the plan. The demo works offline after installation. Live inputs need access to official FPL. [Squad file format](docs/squad.md) · [Agent skill](.agents/skills/fpl-planner/SKILL.md)
 
-**Example result.** In a two-gameweek run of the synthetic demo, keeping the squad scored 75.92 projected points. One alternative scored 77.60 after hits, a gain of 1.68 expected points. Both plans took zero hit points. These are baseline estimates from the bundled smoke test scenario.
+## What runs
 
-## Plan for your own squad
+| Output | How it is produced |
+| --- | --- |
+| Seven learned points estimates | Two ridge regressions, standard and recency-weighted CatBoost, Extra Trees, histogram gradient boosting and LightGBM. We ship fitted weights. Each run scores the current player pool. |
+| Three comparisons | An equal-weight mean of the seven fits, official next-event expected points and the approximate football baseline. |
+| Decisions | Each forecast gets its own legal lineup. The selected forecast (expanded ridge by default) drives a bounded transfer search when finances are known. The report includes Keep, net points, hits, captain, vice and bench. |
 
-1. Open your team's **Points** page on the official FPL site. In FPL Assistant, paste that URL or its numeric team ID and select **Import team**. Live import requires internet access. No FPL login, API key or subscription is needed.
-2. Review the gameweek shown. A public import describes your last deadline squad. In **Settings**, reconcile later transfers, bank balance, individual selling prices, free transfers, hits already taken and chip status. A Free Hit squad can differ from the squad you carry forward.
-3. In **Planner**, choose the horizon and transfer cap. Compare net points, captaincy and bench order. When financial details are missing, use **Run lineup only** if available. Update the inputs and rerun before acting on a saved plan.
+The release fits use 4,019 player-gameweek rows from six 2026/27 gameweeks through GW12. The features include official expected points, elapsed-gameweek scoring and minutes, expected goal involvement, role and position. New snapshots update predictions with fixed weights. Bayesian scoring, TFT and policy research need separate qualified artifacts and are outside the default run.
 
-The default forecast is an approximate points baseline. Its projected gains are estimates. Research code for additional models is included. Training data, fitted weights and manager histories are acquired or generated locally. This is an independent project for standard Fantasy Premier League.
+## How accurate is it?
 
-## Local data and troubleshooting
+In a retrospective GW12 comparison covering **674 players**, expanded ridge scored **2.153 RMSE** versus **2.320** for official FPL expected points. Lower is better. It also had lower RMSE in the preceding three evaluation weeks. On GW12's regular starters, the simpler ridge had better mean absolute error. Points accuracy, captain ranking and realized transfer gains are different outcomes. These comparisons establish neither a rank advantage nor superiority over commercial planners. [Fold scores, methodology and strategy evidence](docs/evaluation/README.md)
 
-- SQLite state and source captures live under the ignored `data/` directory by default. Keep a private backup with the app stopped if you want to move your saved plans. The API and worker must use the same data directory.
-- **Port already in use?** Run `FPL_WEB_PORT=3100 FPL_API_PORT=8100 bash scripts/dev.sh` and open the web address printed by the launcher.
-- **Analysis stays queued?** Keep the launcher terminal open. Check the API health endpoint at `/api/v1/health` on the API port, and check the terminal for worker errors.
-- **Provider unavailable?** Try the synthetic demo to check the local installation. Retry live import when the provider is available.
-- Configuration examples are in [.env.example](.env.example). Export backend settings in the launcher shell. Put optional browser settings in ignored `apps/web/.env.local`.
-
-## Development
-
-The interface uses Next.js and TypeScript. FastAPI serves the API and a local Python worker runs the solver and research jobs. Open the [API explorer](http://127.0.0.1:8000/docs) while the app is running.
-
-[Changelog](CHANGELOG.md) · [Contribution guide](CONTRIBUTING.md) · [Backend and model extras](backend/README.md) · [Research commands](scripts/README.md) · [MIT license](LICENSE)
-
-The license covers the project software and documentation. Upstream dependencies, FPL data and trademarks retain their respective terms.
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE). Independent project for standard FPL. The license covers project software and documentation. Upstream data, dependencies and trademarks retain their respective terms.

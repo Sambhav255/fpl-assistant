@@ -1,0 +1,90 @@
+"""Portable inference for next-gameweek points from deadline-available features."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from catboost import CatBoostRegressor
+
+ASSETS = Path(__file__).with_name("assets")
+FEATURES = [
+    "official",
+    "season_points",
+    "minutes",
+    "starts",
+    "chance_value",
+    "defcon",
+    "saves",
+    "form",
+    "penalty_taker",
+    "set_piece_taker",
+    "goalkeeper",
+    "defender",
+    "midfielder",
+]
+
+
+def features(elements, event):
+    if event <= 1:
+        raise ValueError("Deadline fits need at least one elapsed gameweek")
+    weeks = event - 1
+    matrix = []
+    for p in elements:
+        pos = p["element_type"]
+        matrix.append(
+            [
+                float(p["ep_next"]),
+                p["total_points"] / weeks,
+                p["minutes"] / weeks,
+                p["starts"] / weeks,
+                (
+                    float(p["expected_goals"]) * {1: 6, 2: 6, 3: 5, 4: 4}[pos]
+                    + 3 * float(p["expected_assists"])
+                )
+                / weeks,
+                p["defensive_contribution"] / weeks,
+                p["saves"] / weeks,
+                float(p["form"]),
+                p["penalties_order"] == 1,
+                p["corners_and_indirect_freekicks_order"] == 1,
+                pos == 1,
+                pos == 2,
+                pos == 3,
+            ]
+        )
+    result = np.asarray(matrix, dtype=float)
+    if not len(result) or not np.isfinite(result).all():
+        raise ValueError("Missing or nonfinite deadline features")
+    return result
+
+
+def forest_predict(model, values):
+    # All exported trees have numeric <= splits and finite input features.
+    output = np.full(len(values), model["bias"], dtype=float)
+    for tree in model["trees"]:
+        for i, row in enumerate(values):
+            node = tree
+            while isinstance(node, list):
+                feature, threshold, left, right = node
+                node = left if row[feature] <= threshold else right
+            output[i] += node
+    return output
+
+
+def predict(matrix, assets=ASSETS):
+    weights = json.loads((assets / "fits.json").read_text())
+    if weights["features"] != FEATURES:
+        raise ValueError("Forecast weights require a different feature schema")
+    predictions = {}
+    for name, model in weights["ridge"].items():
+        coef = np.asarray(model["coef"])
+        predictions[name] = matrix[:, : len(coef)] @ coef + model["intercept"]
+    for name, model in weights["forests"].items():
+        inputs = matrix.astype(np.float32) if name == "extra_trees" else matrix
+        predictions[name] = forest_predict(model, inputs)
+    for name in ("catboost", "catboost_recency"):
+        fitted = CatBoostRegressor()
+        fitted.load_model(str(assets / (name + ".json")), format="json")
+        predictions[name] = fitted.predict(matrix, thread_count=1)
+    predictions["equal_mean"] = np.mean(list(predictions.values()), axis=0)
+    return predictions

@@ -64,7 +64,7 @@ def verify_docs(root: Path) -> dict:
             "CODE_OF_CONDUCT.md",
             "backend/README.md",
             "scripts/README.md",
-            "apps/web/README.md",
+            ".agents/skills/fpl-planner/SKILL.md",
         )
     ]
     paths += [

@@ -16,7 +16,7 @@ Run the worker in another terminal with the same environment:
 uv run python -m fpl_app.jobs.worker
 ```
 
-The root `scripts/dev.sh` launcher starts both services and the interface. Set an
+The [agent CLI](../README.md) runs independently of these optional services. Set an
 absolute `DATA_DIR` when operating a research store. Do not run two workers against
 the same store unintentionally. See [worker operations](../docs/operations/WORKER_RUNTIME.md).
 
@@ -63,6 +63,3 @@ uv run mypy src
 ```
 
 Use `uv run --no-sync` when verifying an already installed all-extras environment.
-After changing request/response models, regenerate API bindings using
-`npm run generate:api` from `../apps/web`. Generated artifacts are checked in;
-private state and native model binaries are not.

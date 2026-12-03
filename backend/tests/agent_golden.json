@@ -1,0 +1,18 @@
+{
+  "element": {
+    "element_type": 1,
+    "ep_next": "3.5",
+    "total_points": 63,
+    "minutes": 1059,
+    "starts": 12,
+    "expected_goals": "0.00",
+    "expected_assists": "0.01",
+    "defensive_contribution": 0,
+    "saves": 25,
+    "form": "3.5",
+    "penalties_order": null,
+    "corners_and_indirect_freekicks_order": null
+  },
+  "calibrated": 3.6859345897504077,
+  "enriched": 3.0793228029714097
+}

@@ -1,9 +1,9 @@
 # Optional supervised local worker on macOS
 
-The ordinary development launcher already starts a worker. A launchd user agent
+For scheduled research jobs, a launchd user agent
 is an optional alternative for the same absolute data directory. It runs only
 while the Mac is awake and the user session is available; it cannot recover
-captures missed during downtime. This setup does not start the API or interface.
+captures missed during downtime. This setup does not start the API.
 
 Generate a reviewable template from the repository root:
 
@@ -21,10 +21,10 @@ DATA_DIR, explicit SQLite URL, and log paths in the plist. The template refuses
 to overwrite a prior file. Generate a fresh filename after moving the repository
 or replacing its environment.
 
-Stop the launcher-owned worker before loading the optional service. Confirm the
+Stop any manually started worker before loading the optional service. Confirm the
 existing worker's store from its startup environment; a missing heartbeat can
 mean an older worker, so process inspection is still necessary. Use one worker
-per intended store. Do not run the normal launcher and launchd worker together.
+per intended store. Do not run manual and launchd workers together.
 
 After reviewing the template, these are manual installation commands:
 

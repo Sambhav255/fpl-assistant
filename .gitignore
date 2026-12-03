@@ -1,0 +1,64 @@
+# Dependencies and caches
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build and test outputs
+.next/
+.next-*/
+*.tsbuildinfo
+coverage/
+htmlcov/
+playwright-report/
+test-results/
+dist/
+build/
+*.egg-info/
+
+# Local state, source snapshots, model artifacts and credentials
+data/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+*.parquet
+*.log
+docs/local/
+.cursor/
+.codex/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Shared editor layout; local runtime data stays ignored and on disk.
+!.vscode/
+!.vscode/settings.json
+
+# Native model and array artifacts belong in ignored data/
+*.cbm
+*.ckpt
+*.joblib
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.nc
+*.npy
+*.npz
+
+# Local credentials and Python test state
+*.pem
+*.key
+*.p12
+.hypothesis/

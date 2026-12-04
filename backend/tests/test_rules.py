@@ -20,6 +20,7 @@ from fpl_app.domain import (
     validate_lineup,
     validate_squad,
 )
+from fpl_app.domain.rules import select_lineup_from_totals
 
 
 def sample():
@@ -438,6 +439,15 @@ def test_chip_unlimited_event_transfer_count_contract_and_accounting():
     assert transfer_accounting(2, 25, chip="wildcard")["total_hits"] == 0
     state.current_chip = None
     assert not readiness(state, players)["transfers_ready"]
+
+
+def test_gameweek_means_can_select_five_two_three():
+    state, players = sample()
+    means = {p.player_id: 1.0 if p.position == 3 else 4.0 for p in players}
+    lineup = select_lineup_from_totals(state, players, means)
+    assert lineup["formation"] == "5-2-3"
+    assert lineup["expected_points"] == 42.0
+    assert not validate_lineup(lineup, state, players)
 
 
 def test_real_club_transfer_exception_lineup_allowed_resulting_squad_strict():

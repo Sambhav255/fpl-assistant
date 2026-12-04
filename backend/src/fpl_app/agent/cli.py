@@ -12,9 +12,11 @@ import httpx
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from fpl_app.agent.frozen import load_frozen
 from fpl_app.agent.models import ASSETS, features, position_ridge, predict
 from fpl_app.contracts import Fixture, ManagerState, Pick, Player, Settings
 from fpl_app.domain import readiness, select_lineup
+from fpl_app.domain.rules import select_lineup_from_totals
 from fpl_app.features.pipeline import utc
 from fpl_app.learning.forecast_benchmark import make_benchmark
 from fpl_app.models.baseline import baseline_run
@@ -206,6 +208,20 @@ def captain_votes(lineups, names):
     ]
 
 
+def lineup_roles(lineup, players, names):
+    positions = {p.player_id: p.position for p in players}
+    return {
+        "starters": {
+            role: [names[i] for i in lineup["starters"] if positions[i] == pos]
+            for pos, role in enumerate(("GK", "DEF", "MID", "FWD"), 1)
+        },
+        "captain": names[lineup["captain"]],
+        "vice": names[lineup["vice_captain"]],
+        "reserve_goalkeeper": names[lineup["bench"][0]],
+        "outfield_bench": [names[i] for i in lineup["bench"][1:]],
+    }
+
+
 def analyse(state, data, elements, method, freeze_store=None, ownership_confirmed=True):
     event = state.next_event
     players = [Player.model_validate(p) for p in data["players"]]
@@ -301,8 +317,6 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
         ):
             plan[key] = None
         plan["weeks"] = []
-    lineup = best.lineup
-    positions = {p.player_id: p.position for p in players}
     release = json.loads((ASSETS / "training.json").read_text())
     manifest = ASSETS / ("position_ridge.json" if method == "position_ridge" else "training.json")
     return {
@@ -340,16 +354,7 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
                 "confirmed_hit_points",
             )
         },
-        "lineup_roles": {
-            "starters": {
-                role: [names[i] for i in lineup["starters"] if positions[i] == pos]
-                for pos, role in enumerate(("GK", "DEF", "MID", "FWD"), 1)
-            },
-            "captain": names[lineup["captain"]],
-            "vice": names[lineup["vice_captain"]],
-            "reserve_goalkeeper": names[lineup["bench"][0]],
-            "outfield_bench": [names[i] for i in lineup["bench"][1:]],
-        },
+        "lineup_roles": lineup_roles(best.lineup, players, names),
         "season": state.season,
         "gameweek": event,
         "source": state.data_mode,
@@ -381,8 +386,88 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
     }
 
 
+def analyse_frozen(squad, data, totals, release, method):
+    if method not in totals:
+        raise ValueError(
+            "Model absent from this frozen forecast. Choose one of " + ", ".join(totals)
+        )
+    state = uploaded(squad, data)
+    players = [Player.model_validate(p) for p in data["players"]]
+    names = {p.player_id: p.name for p in players}
+    lineups = {
+        name: select_lineup_from_totals(state, players, values, state.current_chip)
+        for name, values in totals.items()
+    }
+    lineup = lineups[method]
+    ownership_confirmed = (
+        not state.public_source_event and not state.previous_free_hit_event
+    ) or squad.ownership_confirmed is True
+    warnings = ["Forecast, opponents and availability are as of the published snapshot."]
+    if release["deadline_passed"]:
+        warnings.append("The deadline has passed. This lineup is for retrospective review only.")
+    if not state.current_chip_confirmed:
+        warnings.append("Lineup assumes no active chip until confirmed.")
+    if not ownership_confirmed:
+        warnings.append(
+            "Review current permanent ownership before acting on a public deadline squad."
+        )
+    missing = ["Live official market prices and catalogue required for transfer comparison"]
+    return {
+        "report_version": 2,
+        "season": state.season,
+        "gameweek": state.next_event,
+        "source": "frozen",
+        "source_cutoff": data["source_cutoff"],
+        "forecast_published_at": release["published_at"],
+        "target_deadline": data["deadline"],
+        "deadline_passed": release["deadline_passed"],
+        "squad_source": "uploaded",
+        "squad_source_event": state.public_source_event,
+        "ownership_confirmed": ownership_confirmed,
+        "model": method,
+        "lineups": lineups,
+        "lineup_roles": lineup_roles(lineup, players, names),
+        "fitted_model_captains": captain_votes(lineups, names),
+        "transfer_analysis": False,
+        "readiness": {
+            "lineup_ready": True,
+            "transfers_ready": False,
+            "missing": missing,
+            "missing_selling_prices": [],
+        },
+        "missing": missing,
+        "warnings": warnings,
+        "keep_net": None,
+        "plan": {"lineup": lineup, "actions": [], "net_points": None},
+        "players": [
+            {
+                "id": pick.player_id,
+                "name": names[pick.player_id],
+                "points": {name: values[pick.player_id] for name, values in totals.items()},
+            }
+            for pick in state.picks
+        ],
+        "player_names": {pick.player_id: names[pick.player_id] for pick in state.picks},
+        "benchmark_id": release["benchmark_id"],
+    }
+
+
 def run(args):
     squad = Squad.model_validate_json(args.squad.read_bytes()) if args.squad else None
+    if frozen := getattr(args, "frozen", None):
+        data, totals, release = load_frozen(frozen)
+        if args.catalogue:
+            return {
+                "source": "frozen",
+                "season": data["season"],
+                "gameweek": data["next_event"],
+                "target_deadline": data["deadline"],
+                "source_cutoff": data["source_cutoff"],
+                "forecast_published_at": release["published_at"],
+                "deadline_passed": release["deadline_passed"],
+                "players": data["players"],
+            }
+        return analyse_frozen(squad, data, totals, release, args.model)
     store = Store("sqlite:///:memory:") if args.demo else Store()
     if args.demo:
         state = demo(store)
@@ -393,13 +478,18 @@ def run(args):
         provider = Provider(store)
         if args.catalogue:
             data = provider.refresh(force=True)
+            bootstrap = json.loads(store.snapshot(data["bootstrap_snapshot_id"])["raw"])
+            clubs = {team["id"]: team["short_name"] for team in bootstrap["teams"]}
             return {
                 "gameweek": data["next_event"],
                 "source_cutoff": data["source_cutoff"],
                 "players": [
                     {
-                        k: row[k]
-                        for k in ("player_id", "name", "club", "position", "market_price_units")
+                        **{
+                            k: row[k]
+                            for k in ("player_id", "name", "club", "position", "market_price_units")
+                        },
+                        "club_code": clubs[row["club"]],
                     }
                     for row in data["players"]
                 ],
@@ -479,6 +569,8 @@ def render(report):
         "Reserve goalkeeper: " + names[lineup["bench"][0]],
         "Outfield bench in order: " + ", ".join(names[i] for i in lineup["bench"][1:]),
     ]
+    if report.get("forecast_published_at"):
+        lines.append("Forecast issued: " + report["forecast_published_at"])
     if report["target_deadline"]:
         lines.append("Deadline: " + report["target_deadline"])
     if report["transfer_analysis"]:
@@ -547,6 +639,12 @@ def main():
         action="store_true",
         help="List current official player IDs, clubs and prices as JSON",
     )
+    parser.add_argument(
+        "--frozen",
+        type=Path,
+        metavar="DIRECTORY",
+        help="Use saved forecasts and catalogue with --catalogue or --squad, without FPL access",
+    )
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
         "--freeze",
@@ -574,6 +672,7 @@ def main():
             args.freeze,
             args.save_squad,
             args.estimate_prices,
+            args.frozen,
         )
     ):
         message = (
@@ -585,6 +684,15 @@ def main():
             else message + "\nRun fpl-assistant --team 123456 to import a squad."
         )
         return
+    if args.frozen and (
+        not (args.squad or args.catalogue)
+        or args.team
+        or args.demo
+        or args.freeze
+        or args.save_squad
+        or args.estimate_prices
+    ):
+        parser.error("--frozen requires --squad or --catalogue for offline lineup analysis")
     if args.estimate_prices and not args.team:
         parser.error("--estimate-prices requires --team")
     if args.save_squad and (args.squad or args.catalogue or not (args.team or args.demo)):
@@ -615,7 +723,11 @@ def main():
             )
         parser.exit(2, f"Official FPL returned HTTP {exc.response.status_code}. Retry later.\n")
     except httpx.HTTPError:
-        parser.exit(2, "Official FPL data unavailable. Check your network or proxy and retry.\n")
+        parser.exit(
+            2,
+            "Official FPL data unavailable at fantasy.premierleague.com. Check your network or proxy, "
+            "or use --frozen with a published forecast and --squad for offline lineup analysis.\n",
+        )
     except (KeyError, ValueError, OSError) as exc:
         parser.exit(2, f"Analysis unavailable: {exc}\n")
     print(json.dumps(report, allow_nan=False) if args.json or args.catalogue else render(report))

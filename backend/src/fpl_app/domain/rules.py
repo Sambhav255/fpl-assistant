@@ -384,13 +384,27 @@ def select_lineup(
     event: int,
     chip: str | None = None,
 ) -> dict[str, Any]:
+    lineup = select_lineup_from_totals(state, players, projection_points(projections, event), chip)
+    lineup["assumptions"] = [
+        "Unconditional fixture means summed; no extra availability multiplier",
+        "No calibrated joint autosub or captain-fallback expectation; absent fixture rows treated as zero (blank or missing)",
+    ]
+    return lineup
+
+
+def select_lineup_from_totals(
+    state: ManagerState,
+    players: list[Player],
+    xp: dict[int, float],
+    chip: str | None = None,
+) -> dict[str, Any]:
+    """Choose a lineup from unconditional gameweek point means."""
     errors = validate_squad(state, players)
     if errors:
         raise ValueError("; ".join(errors))
     if chip not in CHIPS | {None}:
         raise ValueError("Unknown chip")
     by_id = player_map(players)
-    xp = projection_points(projections, event)
     groups = {
         pos: sorted(
             [p.player_id for p in state.picks if by_id[p.player_id].position == pos],
@@ -428,8 +442,8 @@ def select_lineup(
         ),
         "expected_points": gross,
         "assumptions": [
-            "Unconditional fixture means summed; no extra availability multiplier",
-            "No calibrated joint autosub or captain-fallback expectation; absent fixture rows treated as zero (blank or missing)",
+            "Unconditional gameweek means; no extra availability multiplier",
+            "No calibrated joint autosub or captain-fallback expectation",
         ],
     }
     if validate_lineup(result, state, players):

@@ -59,6 +59,8 @@ def verify_docs(root: Path) -> dict:
         root / name
         for name in (
             "README.md",
+            "AGENTS.md",
+            "CLAUDE.md",
             "CONTRIBUTING.md",
             "CHANGELOG.md",
             "CODE_OF_CONDUCT.md",

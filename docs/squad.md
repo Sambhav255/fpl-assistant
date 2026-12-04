@@ -1,6 +1,6 @@
 # Bring your squad
 
-A public team ID or Points page URL is enough for a lineup. You can also attach a screenshot or list of your 15 players to your coding agent. The agent uses the current official catalogue to resolve names. Your agent provider handles attachments according to its own settings. FPL Assistant's CLI reads the resulting JSON locally.
+A public team ID or Points page URL is enough for a lineup when the official site is reachable. You can also attach a screenshot or list of your 15 players to your coding agent. Resolve the players by official ID or exact name, club and position, using the ID for any unresolved duplicate. Your agent provider handles attachments according to its own settings. FPL Assistant's CLI reads the resulting JSON locally. [Offline squad lineup](../README.md#offline-squad-lineup)
 
 For direct file input, use the shape below. These IDs belong to the synthetic demo. For your own team use current official player IDs, season and target gameweek. Running the file with `--demo --squad` tests the format offline.
 

@@ -23,8 +23,8 @@ For a rules change, include a dated official source and a regression test. Prese
 
 ## Refreshing the chat forecast sheets
 
-For a new release, use the unmodified bootstrap bytes identified by its forecast receipt. The renderer verifies both file hashes, target deadline and player coverage. Write to a gameweek-specific directory, update the dated README links and example, and retain earlier releases.
+For a new release, use the unmodified bootstrap and fixture bytes identified by its forecast receipt. The renderer verifies both source hashes, the forecast CSV hash, target deadline and player coverage. It also writes the catalogue and its checksum receipt for offline lineup runs. Write to a gameweek-specific directory under `docs/forecasts/`, keep its original forecast CSV and receipt under `docs/evaluation/`, update the dated README links and example, and retain earlier releases.
 
 ```sh
-python3 scripts/render_chat_forecasts.py --forecast docs/evaluation/gw14-forecasts.csv --receipt docs/evaluation/gw14-receipt.json --bootstrap /path/to/original-bootstrap.json --output docs/forecasts/gw14
+python3 scripts/render_chat_forecasts.py --forecast docs/evaluation/gw14-forecasts.csv --receipt docs/evaluation/gw14-receipt.json --bootstrap /path/to/original-bootstrap.json --fixtures /path/to/original-fixtures.json --output docs/forecasts/gw14
 ```

@@ -1,0 +1,1 @@
+For “run this”, FPL forecasts or squad planning, read and follow the [shared FPL Planner skill](.agents/skills/fpl-planner/SKILL.md) before running commands. For code changes, follow [CONTRIBUTING.md](CONTRIBUTING.md).

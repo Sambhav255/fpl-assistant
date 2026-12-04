@@ -2,6 +2,8 @@
 
 Give your coding agent your Fantasy Premier League squad to compare seven points forecasts, choose a captain and evaluate transfers after hits.
 
+**Starting from a clone?** For “run this” or gameweek planning, follow the [FPL Planner skill](.agents/skills/fpl-planner/SKILL.md). Start with the manager’s team ID, official Points link or supplied squad. The published forecast can also drive a legal lineup offline when the official FPL host is inaccessible. [Offline squad lineup](#offline-squad-lineup)
+
 ## Compare players in ChatGPT
 
 A chat with browsing can read the saved forecasts directly from GitHub. Pick a position and paste its page link with your question. A screenshot or the players’ names and clubs is enough for a comparison.
@@ -14,9 +16,11 @@ A chat with browsing can read the saved forecasts directly from GitHub. Pick a p
 
 For that decision, expanded ridge projects **4.87** for Haaland and **4.69** for Evanilson before the captain multiplier. The seven-model mean favors Evanilson **4.72 to 4.56**. If the chat cannot open a page, paste the table header and the relevant player rows. Check the target gameweek each time. A later injury or lineup update requires a newer forecast. [Original forecasts](docs/evaluation/gw14-forecasts.csv) · [Release receipt](docs/evaluation/gw14-receipt.json)
 
+The sheets use readable labels for the CSV columns. Expanded ridge is `enriched`, Small ridge is `calibrated`, Seven-fit mean is `equal_mean`, and FPL xP is `official`. See the [complete column mapping](scripts/render_chat_forecasts.py).
+
 ## Plan a live squad with a terminal-enabled assistant
 
-The project skill uses the installed CLI for official team-ID imports, legal lineup selection and transfer comparisons. A browsing chat can explain the saved player forecasts. Live calculations require access to the engine. [Download the GitHub source ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
+The project skill uses the installed CLI for official team-ID imports, legal lineup selection and transfer comparisons. A browsing chat can explain the saved player forecasts. [Download the GitHub source ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
 
 Open the extracted repository folder in a terminal-enabled coding assistant and ask:
 
@@ -41,6 +45,17 @@ uv run --no-dev --locked --project backend fpl-assistant --team 123456 --save-sq
 ```
 
 For a transfer comparison, confirm your current bank, opening free transfers, moves made, hits committed, active chip and personal selling prices in the saved draft. Add `--estimate-prices` to the import for optional public-history suggestions. Only your confirmed figures enable the comparison. Reuse the file within the same gameweek. Start a fresh import next gameweek. An agent can also match a screenshot or list against the current catalogue. [Squad guide](docs/squad.md)
+
+## Offline squad lineup
+
+If the official FPL host is inaccessible, match all 15 players using the saved catalogue for the requested season and gameweek. Match by official player ID or exact name, club and position. Resolve any remaining duplicates by ID. Save the IDs in an ignored local file using the [squad format](docs/squad.md).
+
+```sh
+uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw14 --catalogue
+uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw14 --squad data/my-team.json --json
+```
+
+The offline run selects a legal XI, captain, vice and bench using the published forecast. It uses the market prices, fixture schedule and availability captured for that release. Transfer comparisons require the live catalogue and confirmed personal finances. After the deadline, the frozen result is for retrospective review. Refresh through the live command before acting on new team news. [GW14 catalogue](docs/forecasts/gw14/catalogue.json)
 
 ## Offline demo
 

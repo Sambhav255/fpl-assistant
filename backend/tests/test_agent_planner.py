@@ -21,6 +21,11 @@ def test_uploaded_squad_runs_real_fits_and_preserves_unknown_finances(tmp_path):
     assert report["transfer_analysis"] is False
     assert "Current lineup:" in render(report)
     assert "Suggested" not in render(report)
+    assert report["keep_net"] is None and report["plan"]["net_points"] is None
+    roles = report["lineup_roles"]
+    assert len(roles["outfield_bench"]) == 3
+    assert roles["reserve_goalkeeper"] not in roles["outfield_bench"]
+    assert len(report["readiness"]["missing_selling_prices"]) == 15
     assert report["plan"]["actions"] == []
     assert "bank_units" in report["missing"]
     assert len(report["lineups"]) == 10
@@ -131,3 +136,42 @@ def test_saved_prices_require_reconfirmation_after_market_change(tmp_path, marke
     assert not ready()["transfers_ready"]  # legacy file without observed market
     with pytest.raises(FileExistsError):
         save_squad(path, state, data)
+
+
+def test_no_input_is_nonblocking_and_does_not_forecast(monkeypatch, capsys):
+    from fpl_app.agent.cli import main
+
+    monkeypatch.setattr("sys.argv", ["fpl-assistant", "--json"])
+    monkeypatch.setattr("fpl_app.agent.cli.run", lambda *_: pytest.fail("unexpected forecast"))
+    main()
+    assert json.loads(capsys.readouterr().out)["status"] == "missing_input"
+
+
+def test_public_free_hit_draft_requires_permanent_ownership(tmp_path):
+    store = Store("sqlite:///:memory:")
+    state = demo(store)
+    state.public_source_event = 7
+    state.previous_free_hit_event = 7
+    path = tmp_path / "draft.json"
+    save_squad(path, state, store.get("dataset", state.snapshot_id))
+    args = Namespace(demo=True, squad=path, team=None, model="enriched", freeze=False)
+    blocked = run(args)
+    assert blocked["missing"] == ["Confirm current permanent squad after Free Hit"]
+    assert blocked["keep_net"] is None
+    draft = json.loads(path.read_text())
+    draft["ownership_confirmed"] = True
+    path.write_text(json.dumps(draft))
+    assert run(args)["transfer_analysis"]
+
+
+def test_consumed_free_transfer_selects_keep(tmp_path):
+    store = Store("sqlite:///:memory:")
+    state = demo(store)
+    state.transfers_made_this_event = state.free_transfers_at_event_start
+    path = tmp_path / "hold.json"
+    save_squad(path, state, store.get("dataset", state.snapshot_id))
+    report = run(Namespace(demo=True, squad=path, team=None, model="enriched", freeze=False))
+    assert report["transfer_analysis"]
+    assert report["plan"]["actions"] == []
+    assert report["plan"]["delta_to_baseline"] == 0
+    assert report["plan"]["net_points"] == report["keep_net"]

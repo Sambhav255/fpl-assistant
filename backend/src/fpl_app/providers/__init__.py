@@ -42,7 +42,7 @@ def team_id(value: int | str) -> int:
         number = int(text)
     else:
         match = re.fullmatch(
-            r"https://fantasy\.premierleague\.com/entry/([0-9]+)/event/([0-9]+)/?", text
+            r"https://fantasy\.premierleague\.com/(?:en/)?entry/([0-9]+)/event/([0-9]+)/?", text
         )
         if not match or not 1 <= int(match[2]) <= 38:
             raise ValueError("Use a numeric team ID or official Points page URL")

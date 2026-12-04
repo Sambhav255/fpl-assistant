@@ -1,6 +1,6 @@
 # Contributing
 
-Run the [offline demo](README.md#try-it-with-one-prompt) first. For installation or prediction issues include the command, OS, gameweek, model name, expected result and observed result. Use a synthetic squad in public reports. Issues are reviewed as time permits.
+Run the [offline demo](README.md#offline-demo) first. For installation or prediction issues include the command, OS, gameweek, model name, expected result and observed result. Use a synthetic squad in public reports. Issues are reviewed as time permits.
 
 ## Developer setup
 

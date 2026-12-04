@@ -56,6 +56,10 @@ def payloads(store):
     return bootstrap, fixtures, picks
 
 
+def test_localized_points_url():
+    assert team_id("https://fantasy.premierleague.com/en/entry/123/event/13") == 123
+
+
 def test_public_import_unknown_and_immutable(tmp_path):
     store = Store(f"sqlite:///{tmp_path}/app.sqlite")
     bootstrap, fixtures, picks = payloads(store)
@@ -157,3 +161,55 @@ def test_retry_and_history(tmp_path):
     assert count == 2
     assert provider.player_history(1)["appearances"] == 1
     assert count == 2
+
+
+def test_public_planner_free_hit_deadline_to_draft(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from datetime import UTC, datetime, timedelta
+
+    from fpl_app.agent.cli import Squad, run, synthetic_elements
+
+    store = Store("sqlite:///:memory:")
+    bootstrap, fixtures, picks = payloads(store)
+    state = demo(store)
+    data = store.get("dataset", state.snapshot_id)
+    for player, features in zip(
+        bootstrap["elements"], synthetic_elements(data["players"], 14), strict=True
+    ):
+        player.update(features)
+    deadline = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    bootstrap["events"] = [
+        {"id": 1, "deadline_time": "2026-08-01T12:00:00Z"},
+        {"id": 14, "is_next": True, "deadline_time": deadline},
+    ]
+    picks.update(active_chip="freehit", entry_history={"bank": 20})
+    payload = {
+        "/api/bootstrap-static/": bootstrap,
+        "/api/fixtures/": fixtures,
+        "/api/entry/123/event/13/picks/": picks,
+    }
+    provider = Provider(
+        store, httpx.MockTransport(lambda req: httpx.Response(200, json=payload[req.url.path]))
+    )
+    monkeypatch.setattr("fpl_app.agent.cli.Provider", lambda _: provider)
+    monkeypatch.setattr("fpl_app.agent.cli.Store", lambda: store)
+    path = tmp_path / "private.json"
+    report = run(
+        Namespace(
+            team="123",
+            demo=False,
+            squad=None,
+            model="enriched",
+            catalogue=False,
+            freeze=False,
+            save_squad=path,
+        )
+    )
+    roles = report["lineup_roles"]
+    assert sum(map(len, roles["starters"].values())) == 11
+    assert report["target_deadline"] == deadline and report["squad_source_event"] == 13
+    assert len(report["players"]) == 15 and len(roles["outfield_bench"]) == 3
+    assert report["keep_net"] is None and report["last_deadline"]["bank_units"] == 20
+    draft = Squad.model_validate_json(path.read_bytes())
+    assert draft.bank_units is None and draft.previous_free_hit_event == 13
+    assert not draft.ownership_confirmed

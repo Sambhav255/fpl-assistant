@@ -67,3 +67,7 @@ uv run --locked --project backend python scripts/research/score_forecasts.py --b
 ```
 
 The scorer checks the official finalization flags and fixture coverage before reporting results. The CSV is also suitable for independent scoring by player ID.
+
+## Optional position-aware ridge
+
+Use `--model position_ridge` to compare a challenger that varies the effects of official xP, scoring rate, minutes and form by position. It trained through GW12. Penalty selection used earlier chronological folds. Its GW9–12 MAE was 1.0751 and RMSE was 2.0656, compared with 1.0762 and 2.0648 for expanded ridge. The default stays expanded ridge. The challenger has a separate GW14 publication, captured later than the seven-model release. Captain votes and the equal mean still use the original seven fits. [Fit and folds](position-ridge/fit.json) · [677 player forecasts](position-ridge/forecast.csv) · [Publication receipt](position-ridge/receipt.json)

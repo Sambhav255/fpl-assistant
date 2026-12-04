@@ -3,17 +3,16 @@
 import argparse
 import hashlib
 import json
-import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from fpl_app.agent.models import ASSETS, features, predict
+from fpl_app.agent.models import ASSETS, features, position_ridge, predict
 from fpl_app.contracts import Fixture, ManagerState, Pick, Player, Settings
 from fpl_app.domain import readiness, select_lineup
 from fpl_app.features.pipeline import utc
@@ -37,6 +36,9 @@ Chip = Literal["none", "bench_boost", "triple_captain", "free_hit", "wildcard"]
 class Squad(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     player_ids: list[int] = Field(min_length=15, max_length=15)
+    public_source_event: int | None = Field(default=None, ge=1, le=38)
+    previous_free_hit_event: int | None = Field(default=None, ge=1, le=38)
+    ownership_confirmed: bool | None = None
     season: str
     gameweek: int = Field(ge=1, le=38)
     bank_units: int | None = Field(default=None, ge=0)
@@ -81,6 +83,8 @@ def uploaded(squad, data):
         )
     return ManagerState(
         team_id=0,
+        public_source_event=squad.public_source_event,
+        previous_free_hit_event=squad.previous_free_hit_event,
         picks=picks,
         snapshot_id=data["snapshot_id"],
         next_event=squad.gameweek,
@@ -104,6 +108,9 @@ def save_squad(path: Path, state: ManagerState, data: dict) -> None:
         {
             "player_ids": [p.player_id for p in state.picks],
             "season": state.season,
+            "public_source_event": state.public_source_event,
+            "previous_free_hit_event": state.previous_free_hit_event,
+            "ownership_confirmed": False if state.public_source_event else None,
             "gameweek": state.next_event,
             "data_mode": state.data_mode,
             "bank_units": state.bank_units,
@@ -190,7 +197,7 @@ def captain_votes(lineups, names):
     """Show agreement among fitted forecasts, excluding derived and reference streams."""
     voters: dict[int, list[str]] = {}
     for model, lineup in lineups.items():
-        if model in {"baseline", "official", "equal_mean"}:
+        if model in {"baseline", "official", "equal_mean", "position_ridge"}:
             continue
         voters.setdefault(lineup["captain"], []).append(model)
     return [
@@ -199,7 +206,7 @@ def captain_votes(lineups, names):
     ]
 
 
-def analyse(state, data, elements, method, freeze_store=None):
+def analyse(state, data, elements, method, freeze_store=None, ownership_confirmed=True):
     event = state.next_event
     players = [Player.model_validate(p) for p in data["players"]]
     fixtures = [Fixture.model_validate(f) for f in data["fixtures"]]
@@ -213,6 +220,8 @@ def analyse(state, data, elements, method, freeze_store=None):
         raise ValueError("No current gameweek fixtures available")
     matrix = features(elements, event)
     estimates = predict(matrix)
+    if method == "position_ridge":
+        estimates[method] = position_ridge(matrix)
     zero = np.array([p["chance_of_playing_next_round"] == 0 for p in elements])
     estimates = {k: np.where(zero, 0, v) for k, v in estimates.items()}
     estimates["official"] = matrix[:, 0]
@@ -259,7 +268,11 @@ def analyse(state, data, elements, method, freeze_store=None):
                     ],
                 }
             )
-    transfer_ready = ready["transfers_ready"] and state.current_chip not in {"free_hit", "wildcard"}
+    transfer_ready = (
+        ready["transfers_ready"]
+        and ownership_confirmed
+        and state.current_chip not in {"free_hit", "wildcard"}
+    )
     rec = recommend(
         state,
         players,
@@ -271,12 +284,78 @@ def analyse(state, data, elements, method, freeze_store=None):
     missing = list(ready["missing_fields"])
     if state.current_chip in {"wildcard", "free_hit"}:
         missing.append("Active squad-replacement chip requires a separate squad scenario")
+    if not ownership_confirmed:
+        missing.append(
+            "Confirm current permanent squad after Free Hit"
+            if state.previous_free_hit_event
+            else "Confirm ownership since the public deadline"
+        )
+    plan = best.model_dump(mode="json")
+    if not transfer_ready:
+        for key in (
+            "total_hits",
+            "net_points",
+            "delta_to_baseline",
+            "this_week_net",
+            "this_week_delta",
+        ):
+            plan[key] = None
+        plan["weeks"] = []
+    lineup = best.lineup
+    positions = {p.player_id: p.position for p in players}
+    release = json.loads((ASSETS / "training.json").read_text())
+    manifest = ASSETS / ("position_ridge.json" if method == "position_ridge" else "training.json")
     return {
+        "report_version": 2,
+        "model_release": {
+            "season": release["season"],
+            "trained_through": release["trained_through"],
+            "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        },
+        "target_deadline": next(
+            (e.get("deadline_time") for e in data.get("events", []) if e["id"] == event), None
+        ),
+        "readiness": {
+            "lineup_ready": True,
+            "transfers_ready": transfer_ready,
+            "missing": missing,
+            "missing_selling_prices": [
+                {"id": p.player_id, "name": names[p.player_id]}
+                for p in state.picks
+                if f"Unknown or stale selling price: {p.player_id}" in missing
+            ],
+        },
+        "financial_provenance": {
+            k: (
+                "unknown"
+                if getattr(state, k) is None
+                else "synthetic"
+                if state.data_mode == "demo"
+                else "user_confirmed"
+            )
+            for k in (
+                "bank_units",
+                "free_transfers_at_event_start",
+                "transfers_made_this_event",
+                "confirmed_hit_points",
+            )
+        },
+        "lineup_roles": {
+            "starters": {
+                role: [names[i] for i in lineup["starters"] if positions[i] == pos]
+                for pos, role in enumerate(("GK", "DEF", "MID", "FWD"), 1)
+            },
+            "captain": names[lineup["captain"]],
+            "vice": names[lineup["vice_captain"]],
+            "reserve_goalkeeper": names[lineup["bench"][0]],
+            "outfield_bench": [names[i] for i in lineup["bench"][1:]],
+        },
         "season": state.season,
         "gameweek": event,
         "source": state.data_mode,
         "source_cutoff": data["source_cutoff"],
         "squad_source_event": state.public_source_event,
+        "ownership_confirmed": ownership_confirmed,
         "warnings": state.warnings + rec.warnings,
         "model": method,
         "transfer_analysis": transfer_ready,
@@ -297,8 +376,8 @@ def analyse(state, data, elements, method, freeze_store=None):
             | {p.player_id for p in state.picks}
         },
         "benchmark_id": freeze(freeze_store, data, totals, players) if freeze_store else None,
-        "keep_net": rec.baseline_plan.net_points,
-        "plan": best.model_dump(mode="json"),
+        "keep_net": rec.baseline_plan.net_points if transfer_ready else None,
+        "plan": plan,
     }
 
 
@@ -331,8 +410,10 @@ def run(args):
         else:
             data = provider.refresh(force=True)
         boot = json.loads(store.snapshot(data["bootstrap_snapshot_id"])["raw"])
-        deadline = next(e for e in boot["events"] if e["is_next"])
-        first = next(e for e in boot["events"] if e["id"] == 1)
+        deadline = next((e for e in boot["events"] if e.get("is_next")), None)
+        first = next((e for e in boot["events"] if e["id"] == 1), None)
+        if first is None or deadline is None:
+            raise ValueError("Official season or next deadline unavailable. Refresh the catalogue.")
         if utc(first["deadline_time"]).year != 2026 or deadline["id"] <= 12:
             raise ValueError("Released fits support 2026/27 forecasts after GW12")
         if datetime.now(UTC) >= utc(deadline["deadline_time"]):
@@ -342,12 +423,22 @@ def run(args):
         state = uploaded(squad, data)
     if not state.current_chip_confirmed:
         state.warnings.append("Lineup assumes no active chip until confirmed.")
-    report = analyse(state, data, elements, args.model, store if args.freeze else None)
+    picks: dict[str, Any] = {}
+    if not args.demo and args.team:
+        source = store.latest(f"entry/{state.team_id}/event/{state.public_source_event}/picks/")
+        picks = json.loads(source["raw"]) if source else {}
+        if picks.get("active_chip") == "freehit":
+            state.previous_free_hit_event = state.public_source_event
+    ownership_confirmed = (
+        not state.public_source_event and not state.previous_free_hit_event
+    ) or bool(squad and squad.ownership_confirmed)
+    report = analyse(
+        state, data, elements, args.model, store if args.freeze else None, ownership_confirmed
+    )
+    report["squad_source"] = "uploaded" if squad else "demo" if args.demo else "public_deadline"
     if not args.demo and args.team:
         # These are public historical observations, not current financial confirmations.
-        snapshot = store.latest(f"entry/{state.team_id}/event/{state.public_source_event}/picks/")
-        if snapshot:
-            picks = json.loads(snapshot["raw"])
+        if picks:
             history = picks.get("entry_history") or {}
             report["last_deadline"] = {
                 "event": state.public_source_event,
@@ -380,13 +471,22 @@ def render(report):
     lineup = plan["lineup"]
     lines = [
         f"GW{report['gameweek']} | {report['source']} | planning model: {report['model']}",
-        "Starting XI: " + ", ".join(names[i] for i in lineup["starters"]),
+        *(
+            f"{role}: " + ", ".join(group)
+            for role, group in report["lineup_roles"]["starters"].items()
+        ),
         f"Captain: {names[lineup['captain']]} | Vice: {names[lineup['vice_captain']]}",
-        "Bench: " + ", ".join(names[i] for i in lineup["bench"]),
+        "Reserve goalkeeper: " + names[lineup["bench"][0]],
+        "Outfield bench in order: " + ", ".join(names[i] for i in lineup["bench"][1:]),
     ]
+    if report["target_deadline"]:
+        lines.append("Deadline: " + report["target_deadline"])
     if report["transfer_analysis"]:
         lines.append(
             f"Keep {report['keep_net']:.2f} | Suggested {plan['net_points']:.2f} projected net points"
+        )
+        lines.append(
+            f"Gain {plan['delta_to_baseline']:+.2f} | additional hit {plan['incremental_hits']} points | bank £{plan['bank_units'] / 10:.1f}m"
         )
     else:
         lines.append(f"Current lineup: {lineup['expected_points']:.2f} projected points")
@@ -408,7 +508,13 @@ def render(report):
     if "saved_squad" in report:
         lines.append("Local squad file: " + report["saved_squad"])
     if report["missing"]:
-        lines.append("Lineup only. To compare transfers: " + ", ".join(report["missing"]))
+        missing = [
+            s for s in report["missing"] if not s.startswith("Unknown or stale selling price:")
+        ]
+        prices = report["readiness"]["missing_selling_prices"]
+        if prices:
+            missing.append("current selling prices for " + ", ".join(p["name"] for p in prices))
+        lines.append("Lineup only. To compare transfers: " + "; ".join(missing))
     lines.extend(
         [
             "",
@@ -458,7 +564,27 @@ def main():
         action="store_true",
         help="With --team, fetch approximate selling prices from public histories for review",
     )
-    args = parser.parse_args(None if sys.argv[1:] else ["--demo"])
+    args = parser.parse_args()
+    if not any(
+        (
+            args.demo,
+            args.team,
+            args.squad,
+            args.catalogue,
+            args.freeze,
+            args.save_squad,
+            args.estimate_prices,
+        )
+    ):
+        message = (
+            "What’s your public FPL team ID? You can also paste the link to your FPL Points page."
+        )
+        print(
+            json.dumps({"status": "missing_input", "message": message})
+            if args.json
+            else message + "\nRun fpl-assistant --team 123456 to import a squad."
+        )
+        return
     if args.estimate_prices and not args.team:
         parser.error("--estimate-prices requires --team")
     if args.save_squad and (args.squad or args.catalogue or not (args.team or args.demo)):
@@ -482,8 +608,14 @@ def main():
             + ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             + "\n",
         )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404 and "/picks/" in exc.request.url.path:
+            parser.exit(
+                2, "Public deadline picks unavailable. Check the team ID or supply a squad file.\n"
+            )
+        parser.exit(2, f"Official FPL returned HTTP {exc.response.status_code}. Retry later.\n")
     except httpx.HTTPError:
-        parser.exit(2, "Official FPL data unavailable. Check the team ID or try --demo offline.\n")
+        parser.exit(2, "Official FPL data unavailable. Check your network or proxy and retry.\n")
     except (KeyError, ValueError, OSError) as exc:
         parser.exit(2, f"Analysis unavailable: {exc}\n")
     print(json.dumps(report, allow_nan=False) if args.json or args.catalogue else render(report))

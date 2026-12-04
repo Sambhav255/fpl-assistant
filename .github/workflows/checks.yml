@@ -38,5 +38,6 @@ jobs:
           unzip -q dist/fpl-assistant-source.zip -d "$RUNNER_TEMP/fpl-assistant-release"
           cd "$RUNNER_TEMP/fpl-assistant-release/fpl-assistant"
           uv sync --no-dev --locked --project backend
+          uv run --offline --no-dev --locked --project backend fpl-assistant --json </dev/null | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "missing_input"'
           uv run --offline --no-dev --locked --project backend fpl-assistant --demo --save-squad data/demo.json
           uv run --offline --no-dev --locked --project backend fpl-assistant --demo --squad data/demo.json

@@ -53,3 +53,5 @@ uv run --no-dev --locked --project backend fpl-assistant --demo --squad data/dem
 ```
 
 To practice what confirmation changes, open that synthetic file, note its `bank_units`, then set it to `null`. Run the second command again. You will get the lineup and a request for the current bank. Restore the original value and rerun to see the transfer comparison. A real import starts with every unconfirmed financial field set to `null`. Keep the 15 imported IDs unless your actual ownership has changed.
+
+New public imports include the source gameweek and an ownership_confirmed field. Review all 15 players, correct any moves since that deadline, and set ownership_confirmed to true in the draft. After Free Hit, enter the permanent squad. Financial inputs and all current selling prices need their own confirmations. Version 2 reports return null for net totals when transfer analysis is unavailable and supply named lineup roles and missing selling prices.

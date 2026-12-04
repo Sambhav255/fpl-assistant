@@ -2,19 +2,41 @@
 
 Give your coding agent your Fantasy Premier League squad to compare seven points forecasts, choose a captain and evaluate transfers after hits.
 
-## Try it with one prompt
+[Download the GitHub source ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
 
-Extract the release ZIP and open the folder containing `backend/` in a terminal-enabled coding agent such as Codex, Claude Code or Cursor. Paste this prompt. [Download the published ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
+## Plan your gameweek
 
-> Follow the fpl-planner skill in this folder and run the synthetic demo. Show me the starting XI, where the models disagree on captain, and whether a transfer beats keeping the squad after hits.
+Open the extracted repository folder in a terminal-enabled coding assistant and ask:
 
-You can also run the same demo directly from that folder.
+> Plan my FPL gameweek.
+
+The assistant asks for your public team ID or Points URL. On the official FPL website open **Points** and copy the address. For example, `https://fantasy.premierleague.com/en/entry/123456/event/13` identifies team 123456. If the app hides the address, use a browser. You can also supply a squad screenshot or list.
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) for the terminal commands below. First use downloads Python and pinned dependencies. Live imports require network access to official FPL.
+
+## Use your real team
+
+The released fits support standard FPL in 2026/27 from GW13 onward. Live runs fetch the current official catalogue.
+
+> My FPL Points page is [paste URL or team ID]. Import my squad, save an editable copy locally and show me my lineup. Ask what has changed since the deadline before comparing transfers.
+
+The number after `/entry/` in your official Points URL is your public team ID. That ID brings in all 15 deadline picks without a password. The first report gives you a starting XI, captain, vice and ordered bench. If you made transfers after the deadline or played Free Hit, tell the agent which players you own now.
+
+To do the same from a terminal, replace the example ID with yours.
 
 ```sh
-uv run --no-dev --locked --project backend fpl-assistant
+uv run --no-dev --locked --project backend fpl-assistant --team 123456 --save-squad data/my-team.json
 ```
 
-The first run needs internet to install Python and the locked dependencies. Once installed, the demo runs offline with a synthetic squad. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
+For a transfer comparison, confirm your current bank, opening free transfers, moves made, hits committed, active chip and personal selling prices in the saved draft. Add `--estimate-prices` to the import for optional public-history suggestions. Only your confirmed figures enable the comparison. Reuse the file within the same gameweek. Start a fresh import next gameweek. An agent can also match a screenshot or list against the current catalogue. [Squad guide](docs/squad.md)
+
+## Offline demo
+
+Ask the assistant to run the synthetic demo, or run:
+
+```sh
+uv run --no-dev --locked --project backend fpl-assistant --demo
+```
 
 ### Actual synthetic result
 
@@ -33,25 +55,9 @@ Transfer: Synthetic Player 26 → Synthetic Player 30
 
 The three votes for Synthetic Player 15 are model agreement, not calibrated probabilities. The transfer changes the selected lineup, so its captain can differ from the current-squad vote.
 
-## Use your real team
-
-The released fits support standard FPL in 2026/27 from GW13 onward. Live runs fetch the current official catalogue.
-
-> My FPL Points page is [paste URL or team ID]. Import my squad, save an editable copy locally and show me my lineup. Ask what has changed since the deadline before comparing transfers.
-
-The number after `/entry/` in your official Points URL is your public team ID. That ID brings in all 15 deadline picks without a password. The first report gives you a starting XI, captain, vice and ordered bench. If you made transfers after the deadline or played Free Hit, tell the agent which players you own now.
-
-To do the same from a terminal, replace the example ID with yours.
-
-```sh
-uv run --no-dev --locked --project backend fpl-assistant --team 123456 --save-squad data/my-team.json
-```
-
-For a transfer comparison, confirm your current bank, opening free transfers, moves made, hits committed, active chip and personal selling prices in the saved draft. Add `--estimate-prices` to the import for optional public-history suggestions. Only your confirmed figures enable the comparison. Reuse the file within the same gameweek. Start a fresh import next gameweek. An agent can also match a screenshot or list against the current catalogue. [Squad guide](docs/squad.md)
-
 ## What runs
 
-The prediction target is a player's unconditional next-gameweek FPL points. Each run scores the current player pool with seven shipped fits: two ridge regressions (two-input and expanded), standard and recency-weighted CatBoost, Extra Trees, histogram gradient boosting and LightGBM. It adds their equal-weight mean, official FPL `ep_next` and an approximate football baseline. Those ten forecast/reference streams each produce a legal lineup. **Expanded ridge is the default planning forecast.**
+The prediction target is a player's unconditional next-gameweek FPL points. Each run scores the current player pool with seven shipped fits: two ridge regressions (two-input and expanded), standard and recency-weighted CatBoost, Extra Trees, histogram gradient boosting and LightGBM. It adds their equal-weight mean, official FPL `ep_next` and an approximate football baseline. Those ten forecast/reference streams each produce a legal lineup. **Expanded ridge is the default planning forecast.** Use `--model position_ridge` for the separately evaluated position-aware challenger.
 
 When finances are confirmed, the selected forecast drives a bounded one-gameweek transfer search. The report compares the best plan with **Keep** and includes projected net points, hits, captain, vice and bench order. Transfers remain manual.
 

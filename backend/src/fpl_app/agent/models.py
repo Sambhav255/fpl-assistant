@@ -93,3 +93,13 @@ def predict(matrix, assets=ASSETS):
         predictions[name] = fitted.predict(matrix, thread_count=1)
     predictions["equal_mean"] = np.mean(list(predictions.values()), axis=0)
     return predictions
+
+
+def position_ridge(matrix):
+    """Apply the chronological research fit using the portable deadline columns."""
+    fit = json.loads((ASSETS / "position_ridge.json").read_text())
+    base = matrix[:, [0, 1, 2, 7]].copy()
+    base[:, 2] /= 90
+    roles = matrix[:, 10:13]
+    x = np.column_stack([base, roles, *(base * role[:, None] for role in roles.T)])
+    return ((x - fit["mean"]) / fit["scale"]) @ fit["coefficients"] + fit["intercept"]

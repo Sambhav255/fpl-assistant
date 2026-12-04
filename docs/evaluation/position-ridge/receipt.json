@@ -1,0 +1,24 @@
+{
+  "benchmark_id": "44cb008fa3f2ee6366eb9c2380d4309ea476103d023072e750fd5f6b151608f5",
+  "published_at": "2026-12-04T03:30:27.273523+00:00",
+  "deadline": "2026-12-05T11:00:00Z",
+  "sources": [
+    {
+      "id": "316225bf30594063993d434cad9bf98a",
+      "resource": "bootstrap-static/",
+      "available_at": "2026-12-04T03:25:34.574466+00:00",
+      "payload_sha256": "6f0a4bc1c60a82816c955d0047e57dbec6f763ac2be3413cbf1adc3333877acf"
+    },
+    {
+      "id": "f3b84c1c920e4174a9ada7d02bb8faaa",
+      "resource": "fixtures/",
+      "available_at": "2026-12-04T03:25:34.750358+00:00",
+      "payload_sha256": "48257e2ae758a0e6d6fa93ea3db0c038fe266727985ecce1dcf2b3e4d3aa92b8"
+    }
+  ],
+  "protocol": {
+    "study_id": "gw14-position-ridge-v1",
+    "forecast_sha256": "dfa9238c2ffc85f29388bc0345539d9f5685b41cfa689c54599fe2f8159dd2ef",
+    "trained_through": 12
+  }
+}

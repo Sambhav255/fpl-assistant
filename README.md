@@ -2,9 +2,21 @@
 
 Give your coding agent your Fantasy Premier League squad to compare seven points forecasts, choose a captain and evaluate transfers after hits.
 
-[Download the GitHub source ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
+## Compare players in ChatGPT
 
-## Plan your gameweek
+A chat with browsing can read the saved forecasts directly from GitHub. Pick a position and paste its page link with your question. A screenshot or the players’ names and clubs is enough for a comparison.
+
+**2026/27 GW14** · Forecast issued December 3 at 00:13 UTC · Deadline December 5 at 11:00 UTC
+
+[Goalkeepers](docs/forecasts/gw14/goalkeepers.md) · [Defenders](docs/forecasts/gw14/defenders.md) · [Midfielders](docs/forecasts/gw14/midfielders.md) · [Forwards](docs/forecasts/gw14/forwards.md)
+
+> Read https://raw.githubusercontent.com/Sambhav255/fpl-assistant/main/docs/forecasts/gw14/forwards.md and compare Haaland and Evanilson for GW14 captain. Give their expanded-ridge points and seven-model means. Which models disagree? Use the saved forecast date in your answer.
+
+For that decision, expanded ridge projects **4.87** for Haaland and **4.69** for Evanilson before the captain multiplier. The seven-model mean favors Evanilson **4.72 to 4.56**. If the chat cannot open a page, paste the table header and the relevant player rows. Check the target gameweek each time. A later injury or lineup update requires a newer forecast. [Original forecasts](docs/evaluation/gw14-forecasts.csv) · [Release receipt](docs/evaluation/gw14-receipt.json)
+
+## Plan a live squad with a terminal-enabled assistant
+
+The project skill uses the installed CLI for official team-ID imports, legal lineup selection and transfer comparisons. A browsing chat can explain the saved player forecasts. Live calculations require access to the engine. [Download the GitHub source ZIP](https://github.com/Sambhav255/fpl-assistant/archive/refs/heads/main.zip)
 
 Open the extracted repository folder in a terminal-enabled coding assistant and ask:
 

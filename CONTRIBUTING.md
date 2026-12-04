@@ -20,3 +20,11 @@ From the root, run `bash scripts/check.sh`. It checks links, Python tests, style
 For a model change, document the target, features available at inference time, chronological split, cohort and comparator. Fit preprocessing on training rows. Keep forecast accuracy separate from realized strategy gains. Test the public inference artifact against the training estimator. Store local manager files and raw captures in ignored `data/`.
 
 For a rules change, include a dated official source and a regression test. Preserve unknown finances and validate recommendations independently after solving. Include the checks you ran in your pull request. [Code of conduct](CODE_OF_CONDUCT.md)
+
+## Refreshing the chat forecast sheets
+
+For a new release, use the unmodified bootstrap bytes identified by its forecast receipt. The renderer verifies both file hashes, target deadline and player coverage. Write to a gameweek-specific directory, update the dated README links and example, and retain earlier releases.
+
+```sh
+python3 scripts/render_chat_forecasts.py --forecast docs/evaluation/gw14-forecasts.csv --receipt docs/evaluation/gw14-receipt.json --bootstrap /path/to/original-bootstrap.json --output docs/forecasts/gw14
+```

@@ -175,3 +175,162 @@ def test_consumed_free_transfer_selects_keep(tmp_path):
     assert report["plan"]["actions"] == []
     assert report["plan"]["delta_to_baseline"] == 0
     assert report["plan"]["net_points"] == report["keep_net"]
+
+
+def test_all_model_report_runs_once_and_honors_limits(tmp_path, monkeypatch, capsys):
+    from fpl_app.agent import cli
+
+    original = cli.predict
+    calls = []
+
+    def counted(matrix):
+        calls.append(len(matrix))
+        return original(matrix)
+
+    monkeypatch.setattr(cli, "predict", counted)
+    output = tmp_path / "ignored" / "comparison.json"
+    argv = [
+        "fpl-assistant",
+        "--demo",
+        "--all-models",
+        "--max-transfers",
+        "1",
+        "--max-hit-points",
+        "0",
+        "--output",
+        str(output),
+        "--json",
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+    cli.main()
+    report = json.loads(capsys.readouterr().out)
+    assert report == json.loads(output.read_text())
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert len(calls) == 1
+    assert report["transfer_status"] == "ready"
+    assert len(report["comparisons"]) == len(report["lineups"]) == 12
+    assert report["forecast_training_through"]["enriched"] == 12
+    assert report["forecast_training_through"]["expanded_refit"] == 13
+    assert report["forecast_training_through"]["official"] is None
+    assert set(report["transfer_agreement"]["eligible_models"]) == set(cli.STANDARD_FITS)
+    assert report["comparisons"]["enriched"]["plan"] == report["plan"]
+    for comparison in report["comparisons"].values():
+        plan = comparison["plan"]
+        assert len(plan["actions"]) <= 1
+        assert plan["incremental_hits"] == 0
+        assert plan["net_points"] - comparison["keep_net"] == pytest.approx(
+            plan["delta_to_baseline"]
+        )
+        assert plan == comparison["free_move"]["plan"]
+        assert len(comparison["lineup_roles"]["outfield_bench"]) == 3
+    for sale in report["transfer_agreement"]["sales"]:
+        assert sale["count"] == sum(
+            any(a["out"] == sale["out"] for a in report["comparisons"][m]["plan"]["actions"])
+            for m in cli.STANDARD_FITS
+        )
+    original_bytes = output.read_bytes()
+    with pytest.raises(SystemExit, match="2"):
+        cli.main()
+    assert output.read_bytes() == original_bytes
+    assert len(calls) == 1
+
+
+def test_screenshot_observations_do_not_fill_ledger(tmp_path):
+    store = Store("sqlite:///:memory:")
+    state = demo(store)
+    path = tmp_path / "team.json"
+    save_squad(path, state, store.get("dataset", state.snapshot_id))
+    draft = json.loads(path.read_bytes())
+    draft["transfer_screen"] = {"free_transfers_remaining": 1, "staged_hit_points": 0}
+    ledger = ("free_transfers_at_event_start", "transfers_made_this_event", "confirmed_hit_points")
+    opening, made, committed = (draft.pop(key) for key in ledger)
+    path.write_text(json.dumps(draft))
+    args = Namespace(demo=True, squad=path, team=None, model="enriched", freeze=False)
+    report = run(args)
+    assert report["transfer_screen"] == draft["transfer_screen"]
+    assert all(key in report["missing"] for key in ledger)
+    assert {report["financial_provenance"][key] for key in ledger} == {"unknown"}
+    assert report["transfer_status"] == "blocked"
+
+    draft.update(
+        free_transfers_at_event_start=opening,
+        transfers_made_this_event=made,
+        confirmed_hit_points=committed,
+        financial_sources={"transfers_made_this_event": "assumed"},
+    )
+    path.write_text(json.dumps(draft))
+    assert run(args)["transfer_status"] == "blocked"
+    args.allow_assumptions = True
+    report = run(args)
+    assert report["transfer_status"] == "conditional"
+    assert report["financial_provenance"]["transfers_made_this_event"] == "assumed"
+    assert report["plan"]["incremental_hits"] == 0
+    draft["ownership_confirmed"] = False
+    path.write_text(json.dumps(draft))
+    assert run(args)["transfer_status"] == "blocked"
+
+
+def test_agreement_excludes_challengers_and_derived_forecasts():
+    from fpl_app.agent.cli import transfer_agreement
+    from fpl_app.agent.models import STANDARD_FITS
+
+    sellers = {"calibrated", "enriched", "catboost", "catboost_recency"}
+    methods = (*STANDARD_FITS, "expanded_refit", "position_ridge", "official", "equal_mean")
+    comparisons = {
+        method: {
+            "plan": {
+                "actions": [{"out": 1, "in": 2}]
+                if method not in STANDARD_FITS or method in sellers
+                else [],
+                "solver": {"status": "feasible_heuristic"},
+            }
+        }
+        for method in methods
+    }
+    agreement = transfer_agreement(comparisons, {1: "Owned", 2: "Target"})
+    assert set(agreement["eligible_models"]) == set(STANDARD_FITS)
+    assert agreement["sales"][0]["count"] == agreement["pairs"][0]["count"] == 4
+    assert set(agreement["sales"][0]["models"]) == sellers
+
+
+def test_live_provenance_and_committed_hits_are_preserved(tmp_path):
+    from fpl_app.agent.cli import analyse, synthetic_elements
+
+    store = Store("sqlite:///:memory:")
+    state = demo(store)
+    data = {**store.get("dataset", state.snapshot_id), "data_mode": "live"}
+    state.data_mode = "live"
+    path = tmp_path / "scenario.json"
+    save_squad(path, state, data)
+    draft = json.loads(path.read_bytes())
+    draft.update(
+        transfers_made_this_event=2,
+        free_transfers_at_event_start=1,
+        confirmed_hit_points=4,
+        transfer_screen={"free_transfers_remaining": 0, "staged_hit_points": 0},
+        financial_sources={
+            "bank_units": "observed",
+            "free_transfers_at_event_start": "user_confirmed",
+            "transfers_made_this_event": "user_confirmed",
+            "confirmed_hit_points": "user_confirmed",
+            "current_chip": "user_confirmed",
+        },
+    )
+    for entry in draft["selling_prices"].values():
+        entry["source"] = "observed"
+    squad = Squad.model_validate(draft)
+    report = analyse(
+        uploaded(squad, data),
+        data,
+        synthetic_elements(data["players"], state.next_event),
+        "enriched",
+        squad=squad,
+    )
+    assert report["transfer_status"] == "ready"
+    assert report["financial_provenance"]["bank_units"] == "observed"
+    assert set(report["selling_price_provenance"].values()) == {"observed"}
+    assert report["plan"]["total_hits"] == 4
+    assert report["plan"]["incremental_hits"] == 0
+    assert report["plan"]["actions"] == []
+    assert report["free_move"]["plan"]["total_hits"] == 4
+    assert report["keep_net"] == report["plan"]["gross_points"] - 4

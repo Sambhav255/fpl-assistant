@@ -71,3 +71,15 @@ The scorer checks the official finalization flags and fixture coverage before re
 ## Optional position-aware ridge
 
 Use `--model position_ridge` to compare a challenger that varies the effects of official xP, scoring rate, minutes and form by position. It trained through GW12. Penalty selection used earlier chronological folds. Its GW9–12 MAE was 1.0751 and RMSE was 2.0656, compared with 1.0762 and 2.0648 for expanded ridge. The default stays expanded ridge. The challenger has a separate GW14 publication, captured later than the seven-model release. Captain votes and the equal mean still use the original seven fits. [Fit and folds](position-ridge/fit.json) · [677 player forecasts](position-ridge/forecast.csv) · [Publication receipt](position-ridge/receipt.json)
+
+## Expanded ridge refit through GW13
+
+`--model expanded_refit` uses the original expanded features and penalty with an extra 675 finalized GW13 labels, for 4,694 training rows. The finality capture marked GW13 finished and checked, and all ten event fixtures finished. The chronology held GW13 apart until after scoring it. On that holdout, the earlier expanded fit scored 1.9151 RMSE and 1.0263 MAE across all 675 matched players. Official FPL xP scored 2.1862 RMSE and 1.1428 MAE. Those scores describe the pre-GW13 procedure. The refit first gets a prospective test at GW14.
+
+The paired GW14 forecast froze at 05:19 UTC on 5 December, ahead of the 11:00 UTC deadline. It uses exactly the same official inputs for the original and refreshed weights across 677 players. The existing GW14 release has an earlier cutoff and remains separately available. The original expanded ridge stays the default. [Chronological folds](expanded-refit-folds.csv) · [GW14 paired forecast](gw14-expanded-refit.csv) · [Freeze receipt](gw14-expanded-refit-receipt.json)
+
+Reproduce the fit from the original captures. The script outputs the portable weights, chronological scores, paired forecast and checksum receipt. The archived receipt also records the original freeze time.
+
+```sh
+uv run --locked --extra research --project backend python scripts/research/fit_agent_models.py --database data/app.sqlite --manifest docs/evaluation/expanded-refit-inputs.json --output data/new-expanded-refit --expanded-refit
+```

@@ -383,8 +383,11 @@ def select_lineup(
     projections: list[Projection],
     event: int,
     chip: str | None = None,
+    *,
+    validated_totals: dict[int, float] | None = None,
 ) -> dict[str, Any]:
-    lineup = select_lineup_from_totals(state, players, projection_points(projections, event), chip)
+    totals = projection_points(projections, event) if validated_totals is None else validated_totals
+    lineup = select_lineup_from_totals(state, players, totals, chip)
     lineup["assumptions"] = [
         "Unconditional fixture means summed; no extra availability multiplier",
         "No calibrated joint autosub or captain-fallback expectation; absent fixture rows treated as zero (blank or missing)",

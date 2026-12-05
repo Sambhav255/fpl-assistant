@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added same-snapshot transfer comparisons across all forecasts, explicit transfer and hit caps, and a no-hit single-move comparison. The default allows zero additional hit points.
+- Reports track financial evidence per field, retain screenshot observations separately from executed moves, and can be saved as private JSON.
+- Added an expanded ridge challenger trained through finalized GW13 and froze its GW14 predictions alongside the deployed ridge on identical inputs.
+
 - Lineup-only reports show projected lineup points. The Keep and Suggested comparison appears when transfer analysis is available.
 
 - Added the `fpl-assistant` command, editable team-ID imports and optional public-history sale estimates. Saved squads require fresh confirmation when a player’s market price changes.

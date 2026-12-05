@@ -147,11 +147,15 @@ def _week(
     run: ProjectionRun,
     chip: str | None,
     actions: list[dict[str, Any]],
+    *,
+    validated_totals: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     chip_errors = validate_chip(state, chip)
     if chip_errors:
         raise ValueError("; ".join(chip_errors))
-    lineup = select_lineup(state, players, run.projections, state.next_event, chip)
+    lineup = select_lineup(
+        state, players, run.projections, state.next_event, chip, validated_totals=validated_totals
+    )
     accounting = None
     if (
         state.free_transfers_at_event_start is not None

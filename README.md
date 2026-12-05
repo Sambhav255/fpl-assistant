@@ -44,7 +44,19 @@ To do the same from a terminal, replace the example ID with yours.
 uv run --no-dev --locked --project backend fpl-assistant --team 123456 --save-squad data/my-team.json
 ```
 
-For a transfer comparison, confirm your current bank, opening free transfers, moves made, hits committed, active chip and personal selling prices in the saved draft. Add `--estimate-prices` to the import for optional public-history suggestions. Only your confirmed figures enable the comparison. Reuse the file within the same gameweek. Start a fresh import next gameweek. An agent can also match a screenshot or list against the current catalogue. [Squad guide](docs/squad.md)
+For a transfer comparison, confirm your current bank, opening free transfers, moves made, hits committed, active chip and personal selling prices in the saved draft. Add `--estimate-prices` to the import for optional public-history suggestions. The report marks unverified draft values as conditional. Reuse the file within the same gameweek. Start a fresh import next gameweek. An agent can also match a screenshot or list against the current catalogue. [Squad guide](docs/squad.md)
+
+## Compare transfer plans
+
+Run every available planning forecast on one fresh official snapshot. This example caps proposed moves at two and saves a private report.
+
+```sh
+uv run --no-dev --locked --project backend fpl-assistant \
+  --squad data/my-team.json --all-models --max-transfers 2 \
+  --max-hit-points 0 --json --output data/gw14-comparison.json
+```
+
+The default is zero additional hit points. Use a positive `--max-hit-points` only when you want to evaluate a paid move. The report gives Keep, the best plan found within your limits, and the best no-hit option with up to one new move, including Keep. Each gain is measured against that forecast’s own Keep score. The planner is bounded to one gameweek and omits expected autosubs and vice fallback. For consensus, read `transfer_agreement`, which counts the seven standard fits. The JSON also records the deadline, snapshot, assumptions, asset checksums and the checkout revision when available.
 
 ## Offline squad lineup
 
@@ -84,7 +96,7 @@ The three votes for Synthetic Player 15 are model agreement, not calibrated prob
 
 ## What runs
 
-The prediction target is a player's unconditional next-gameweek FPL points. Each run scores the current player pool with seven shipped fits: two ridge regressions (two-input and expanded), standard and recency-weighted CatBoost, Extra Trees, histogram gradient boosting and LightGBM. It adds their equal-weight mean, official FPL `ep_next` and an approximate football baseline. Those ten forecast/reference streams each produce a legal lineup. **Expanded ridge is the default planning forecast.** Use `--model position_ridge` for the separately evaluated position-aware challenger.
+The prediction target is a player's unconditional next-gameweek FPL points. Each run scores the current player pool with seven shipped fits: two ridge regressions (two-input and expanded), standard and recency-weighted CatBoost, Extra Trees, histogram gradient boosting and LightGBM. It adds their equal-weight mean, official FPL `ep_next` and an approximate football baseline. Those ten forecast/reference streams each produce a legal lineup. **Expanded ridge is the default planning forecast.** Use `--model position_ridge` for the position-aware challenger or `--model expanded_refit` for the expanded ridge trained through finalized GW13. [Evaluation record](docs/evaluation/README.md)
 
 When finances are confirmed, the selected forecast drives a bounded one-gameweek transfer search. The report compares the best plan with **Keep** and includes projected net points, hits, captain, vice and bench order. Transfers remain manual.
 

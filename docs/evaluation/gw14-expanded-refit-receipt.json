@@ -1,0 +1,15 @@
+{
+  "season": "2026/27",
+  "gameweek": 14,
+  "deadline": "2026-12-05T11:00:00+00:00",
+  "source_cutoff": "2026-12-05T04:55:53.986652+00:00",
+  "bootstrap_sha256": "dcbf7608107e1606760774c98032155387022a0939c078aa8bc1d67a716ff44b",
+  "fixtures_sha256": "2c936daedb8fc76e7b55ec9f57edf58e199249d40a3a5d53a6ebedf483a3ad0c",
+  "forecast_sha256": "b4533b7d494655e8e051bd29113ab34ecc256632a5b728d9e350bc0c401be8f8",
+  "weights_sha256": {
+    "expanded_refit.json": "e6687ba523f94799eae41cd7f630b0a567c719a2129bcb7b926d9f8f3188cd53",
+    "fits.json": "dbbcb8e4c5bf675331406972e273140a00b02453fa1fded54385d9e9800f00da"
+  },
+  "player_count": 677,
+  "frozen_at": "2026-12-05T05:19:36+00:00"
+}

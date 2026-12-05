@@ -481,6 +481,7 @@ def recommend(
     this_week_best: tuple[tuple[float, int, int, int], ManagerState, dict[str, Any]] | None = None
     for offset in range(settings.horizon_events):
         expanded = []
+        xp = projection_points(run.projections, state.next_event + offset)
         for node in beam:
             week_players = event_players(players, settings, node.state.next_event)
             for event_chip in allowed_chips(node.state, settings, offset):
@@ -489,7 +490,6 @@ def recommend(
                 candidates: list[list[dict[str, int]]] = [[]]
                 owned = {p.player_id for p in node.state.picks}
                 if monotonic() < deadline:
-                    xp = projection_points(run.projections, node.state.next_event)
                     eligible = [
                         p
                         for p in week_players
@@ -562,7 +562,9 @@ def recommend(
                         )
                         if {p.player_id for p in result.picks} & set(settings.excluded_player_ids):
                             continue
-                        week = _week(result, week_players, run, event_chip, ledger)
+                        week = _week(
+                            result, week_players, run, event_chip, ledger, validated_totals=xp
+                        )
                         extra = node.additional_hits + max(
                             0,
                             week["total_hits"]

@@ -54,4 +54,25 @@ uv run --no-dev --locked --project backend fpl-assistant --demo --squad data/dem
 
 To practice what confirmation changes, open that synthetic file, note its `bank_units`, then set it to `null`. Run the second command again. You will get the lineup and a request for the current bank. Restore the original value and rerun to see the transfer comparison. A real import starts with every unconfirmed financial field set to `null`. Keep the 15 imported IDs unless your actual ownership has changed.
 
-New public imports include the source gameweek and an ownership_confirmed field. Review all 15 players, correct any moves since that deadline, and set ownership_confirmed to true in the draft. After Free Hit, enter the permanent squad. Financial inputs and all current selling prices need their own confirmations. Version 2 reports return null for net totals when transfer analysis is unavailable and supply named lineup roles and missing selling prices.
+New public imports include the source gameweek and an ownership_confirmed field. Review all 15 players, correct any moves since that deadline, and set ownership_confirmed to true in the draft. After Free Hit, enter the permanent squad. Financial inputs and all current selling prices need their own confirmations. Reports return null for net totals when transfer analysis is unavailable and include named lineup roles and missing selling prices.
+
+## Record what the evidence shows
+
+Use `financial_sources` to label each populated financial or chip input. Add a `source` to each selling price entry. Use `user_confirmed` for facts the manager explicitly confirmed, `observed` for the exact field visible in the provided evidence, and `assumed` for a stated scenario. Older populated fields without a source appear as `provided` and yield a conditional plan. Leave genuinely unknown values null.
+
+A Transfers screen can show free transfers **remaining** and the cost of **staged** moves. Preserve those observations under `transfer_screen` as `free_transfers_remaining` and `staged_hit_points`. Record the opening inventory, executed move count and committed hit points from separate evidence. Unchanged player IDs can coexist with earlier moves, such as selling and rebuying the same player. Check whether the on-screen bank and squad include staged moves before using them as current state. A chip button can show that a chip is offered. Ask which chip is active if the evidence leaves its status unclear.
+
+For example, this draft records a directly observed current bank and a screen showing one remaining free transfer with zero staged cost. It still needs the history of executed moves.
+
+```json
+{
+  "bank_units": 2,
+  "financial_sources": {"bank_units": "observed"},
+  "transfer_screen": {"free_transfers_remaining": 1, "staged_hit_points": 0},
+  "free_transfers_at_event_start": null,
+  "transfers_made_this_event": null,
+  "confirmed_hit_points": null
+}
+```
+
+`transfer_status` is `blocked`, `conditional` or `ready`. Use `--allow-assumptions` for an explicitly requested scenario with fully supplied inputs. The report retains the assumptions and validates the scenario with the usual squad, budget and transfer accounting checks. Before acting on a conditional plan, verify those inputs and rerun.

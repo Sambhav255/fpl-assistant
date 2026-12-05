@@ -7,6 +7,15 @@ import numpy as np
 from catboost import CatBoostRegressor
 
 ASSETS = Path(__file__).with_name("assets")
+STANDARD_FITS = (
+    "calibrated",
+    "enriched",
+    "extra_trees",
+    "hist_gradient",
+    "lightgbm",
+    "catboost",
+    "catboost_recency",
+)
 FEATURES = [
     "official",
     "season_points",
@@ -91,7 +100,7 @@ def predict(matrix, assets=ASSETS):
         fitted = CatBoostRegressor()
         fitted.load_model(str(assets / (name + ".json")), format="json")
         predictions[name] = fitted.predict(matrix, thread_count=1)
-    predictions["equal_mean"] = np.mean(list(predictions.values()), axis=0)
+    predictions["equal_mean"] = np.mean([predictions[name] for name in STANDARD_FITS], axis=0)
     return predictions
 
 
@@ -103,3 +112,11 @@ def position_ridge(matrix):
     roles = matrix[:, 10:13]
     x = np.column_stack([base, roles, *(base * role[:, None] for role in roles.T)])
     return ((x - fit["mean"]) / fit["scale"]) @ fit["coefficients"] + fit["intercept"]
+
+
+def expanded_refit(matrix):
+    """Apply the expanded ridge refit through finalized GW13."""
+    fit = json.loads((ASSETS / "expanded_refit.json").read_text())
+    if fit["features"] != FEATURES:
+        raise ValueError("Expanded refit requires a different feature schema")
+    return matrix @ fit["coef"] + fit["intercept"]

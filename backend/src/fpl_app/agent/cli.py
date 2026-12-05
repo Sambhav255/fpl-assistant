@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+import os
+import subprocess
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,7 +15,14 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from fpl_app.agent.frozen import load_frozen
-from fpl_app.agent.models import ASSETS, features, position_ridge, predict
+from fpl_app.agent.models import (
+    ASSETS,
+    STANDARD_FITS,
+    expanded_refit,
+    features,
+    position_ridge,
+    predict,
+)
 from fpl_app.contracts import Fixture, ManagerState, Pick, Player, Settings
 from fpl_app.domain import readiness, select_lineup
 from fpl_app.domain.rules import select_lineup_from_totals
@@ -25,11 +34,34 @@ from fpl_app.providers import Provider, demo
 from fpl_app.providers.prices import public_price_estimates
 from fpl_app.storage import Store, fingerprint, utcnow
 
+FinancialField = Literal[
+    "bank_units",
+    "free_transfers_at_event_start",
+    "transfers_made_this_event",
+    "confirmed_hit_points",
+    "current_chip",
+]
+FinancialSource = Literal["user_confirmed", "observed", "assumed"]
+FINANCIAL_FIELDS = (
+    "bank_units",
+    "free_transfers_at_event_start",
+    "transfers_made_this_event",
+    "confirmed_hit_points",
+    "current_chip",
+)
+
+
+class TransferScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    free_transfers_remaining: int | None = Field(default=None, ge=0, le=5)
+    staged_hit_points: int | None = Field(default=None, ge=0)
+
 
 class SaleConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     market_price_units: int = Field(ge=0)
     selling_price_units: int | None = Field(default=None, ge=0)
+    source: FinancialSource | None = None
 
 
 Chip = Literal["none", "bench_boost", "triple_captain", "free_hit", "wildcard"]
@@ -48,6 +80,8 @@ class Squad(BaseModel):
     transfers_made_this_event: int | None = Field(default=None, ge=0)
     confirmed_hit_points: int | None = Field(default=None, ge=0)
     current_chip: Chip | None = None
+    financial_sources: dict[FinancialField, FinancialSource] = Field(default_factory=dict)
+    transfer_screen: TransferScreen | None = None
     data_mode: Literal["demo", "live"] | None = None
     selling_prices: dict[str, SaleConfirmation | int] = Field(default_factory=dict)
 
@@ -199,7 +233,7 @@ def captain_votes(lineups, names):
     """Show agreement among fitted forecasts, excluding derived and reference streams."""
     voters: dict[int, list[str]] = {}
     for model, lineup in lineups.items():
-        if model in {"baseline", "official", "equal_mean", "position_ridge"}:
+        if model not in STANDARD_FITS:
             continue
         voters.setdefault(lineup["captain"], []).append(model)
     return [
@@ -222,7 +256,124 @@ def lineup_roles(lineup, players, names):
     }
 
 
-def analyse(state, data, elements, method, freeze_store=None, ownership_confirmed=True):
+def financial_evidence(state, squad, missing):
+    def label(value_known, source):
+        if not value_known:
+            return "unknown"
+        if source == "assumed":
+            return source
+        if state.data_mode == "demo":
+            return "synthetic"
+        return source or "provided"
+
+    fields = {
+        key: label(
+            state.current_chip_confirmed
+            if key == "current_chip"
+            else getattr(state, key) is not None,
+            squad.financial_sources.get(key) if squad else None,
+        )
+        for key in FINANCIAL_FIELDS
+    }
+    sales = {}
+    for pick in state.picks:
+        entry = squad.selling_prices.get(str(pick.player_id)) if squad else None
+        sales[pick.player_id] = label(
+            pick.selling_price_units is not None
+            and f"Unknown or stale selling price: {pick.player_id}" not in missing,
+            entry.source if isinstance(entry, SaleConfirmation) else None,
+        )
+    return fields, sales
+
+
+def transfer_agreement(comparisons, names):
+    pairs: dict[tuple[int, int], list[str]] = {}
+    sales: dict[int, list[str]] = {}
+    voters = []
+    for method in STANDARD_FITS:
+        comparison = comparisons.get(method)
+        if not comparison or comparison["plan"]["solver"]["status"] == "lineup_only":
+            continue
+        voters.append(method)
+        actions = comparison["plan"]["actions"]
+        for outgoing in sorted({action["out"] for action in actions if "out" in action}):
+            sales.setdefault(outgoing, []).append(method)
+        for pair in sorted({(a["out"], a["in"]) for a in actions if "out" in a and "in" in a}):
+            pairs.setdefault(pair, []).append(method)
+    return {
+        "eligible_models": voters,
+        "sales": [
+            {"out": p, "name": names[p], "count": len(models), "models": models}
+            for p, models in sorted(sales.items(), key=lambda item: (-len(item[1]), item[0]))
+        ],
+        "pairs": [
+            {
+                "out": out,
+                "in": incoming,
+                "out_name": names[out],
+                "in_name": names[incoming],
+                "count": len(models),
+                "models": models,
+            }
+            for (out, incoming), models in sorted(
+                pairs.items(), key=lambda item: (-len(item[1]), item[0])
+            )
+        ],
+    }
+
+
+def compare_plan(state, players, run, settings, names, transfer_ready):
+    rec = recommend(state, players, run, settings, lineup_only=not transfer_ready)
+    best = max([rec.baseline_plan, *rec.alternatives], key=lambda p: p.net_points)
+    plan = best.model_dump(mode="json")
+    free_move = None
+    if transfer_ready:
+        free_best = best
+        if settings.max_transfers_this_event != 0 and not (
+            settings.max_transfers_this_event == 1 and settings.max_additional_hit_points == 0
+        ):
+            free_settings = settings.model_copy(
+                update={"max_transfers_this_event": 1, "max_additional_hit_points": 0}
+            )
+            free = recommend(state, players, run, free_settings)
+            free_best = max([free.baseline_plan, *free.alternatives], key=lambda p: p.net_points)
+        free_move = {
+            "plan": free_best.model_dump(mode="json"),
+            "lineup_roles": lineup_roles(free_best.lineup, players, names),
+        }
+    else:
+        for key in (
+            "total_hits",
+            "net_points",
+            "delta_to_baseline",
+            "this_week_net",
+            "this_week_delta",
+        ):
+            plan[key] = None
+        plan["weeks"] = []
+    return {
+        "keep_net": rec.baseline_plan.net_points if transfer_ready else None,
+        "plan": plan,
+        "lineup_roles": lineup_roles(best.lineup, players, names),
+        "free_move": free_move,
+        "warnings": rec.warnings,
+    }
+
+
+def analyse(
+    state,
+    data,
+    elements,
+    method,
+    freeze_store=None,
+    ownership_confirmed=True,
+    *,
+    squad=None,
+    all_models=False,
+    max_transfers=None,
+    max_hit_points=0,
+    allow_assumptions=False,
+):
     event = state.next_event
     players = [Player.model_validate(p) for p in data["players"]]
     fixtures = [Fixture.model_validate(f) for f in data["fixtures"]]
@@ -236,8 +387,12 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
         raise ValueError("No current gameweek fixtures available")
     matrix = features(elements, event)
     estimates = predict(matrix)
-    if method == "position_ridge":
-        estimates[method] = position_ridge(matrix)
+    if all_models or method == "position_ridge":
+        estimates["position_ridge"] = position_ridge(matrix)
+    if state.data_mode == "live" and event <= 13 and method == "expanded_refit":
+        raise ValueError("Expanded refit is for GW14 onward")
+    if (all_models or method == "expanded_refit") and (state.data_mode == "demo" or event > 13):
+        estimates["expanded_refit"] = expanded_refit(matrix)
     zero = np.array([p["chance_of_playing_next_round"] == 0 for p in elements])
     estimates = {k: np.where(zero, 0, v) for k, v in estimates.items()}
     estimates["official"] = matrix[:, 0]
@@ -260,6 +415,7 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
         raise ValueError("Unknown planning model. Choose one of " + ", ".join(totals))
     names = {p.player_id: p.name for p in players}
     lineups = {}
+    runs = {}
     for name, points in totals.items():
         projections = (
             [
@@ -270,8 +426,8 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
             else baseline.projections
         )
         lineups[name] = select_lineup(state, players, projections, event, state.current_chip)
-        if name == method:
-            run = baseline.model_copy(
+        if name == method or all_models:
+            runs[name] = baseline.model_copy(
                 update={
                     "projections": projections,
                     "resolved_provider": name,
@@ -284,20 +440,12 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
                     ],
                 }
             )
-    transfer_ready = (
-        ready["transfers_ready"]
-        and ownership_confirmed
-        and state.current_chip not in {"free_hit", "wildcard"}
-    )
-    rec = recommend(
-        state,
-        players,
-        run,
-        Settings(horizon_events=1, solver_time_limit_seconds=15),
-        lineup_only=not transfer_ready,
-    )
-    best = max([rec.baseline_plan, *rec.alternatives], key=lambda p: p.net_points)
     missing = list(ready["missing_fields"])
+    evidence, sales = financial_evidence(state, squad, missing)
+    assumptions = [key for key, value in evidence.items() if value == "assumed"]
+    assumptions += [f"selling_prices.{key}" for key, value in sales.items() if value == "assumed"]
+    if assumptions and not allow_assumptions:
+        missing.append("Confirm assumed inputs or use --allow-assumptions for a scenario")
     if state.current_chip in {"wildcard", "free_hit"}:
         missing.append("Active squad-replacement chip requires a separate squad scenario")
     if not ownership_confirmed:
@@ -305,27 +453,65 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
             "Confirm current permanent squad after Free Hit"
             if state.previous_free_hit_event
             else "Confirm ownership since the public deadline"
+            if state.public_source_event
+            else "Confirm the current squad"
         )
-    plan = best.model_dump(mode="json")
-    if not transfer_ready:
-        for key in (
-            "total_hits",
-            "net_points",
-            "delta_to_baseline",
-            "this_week_net",
-            "this_week_delta",
-        ):
-            plan[key] = None
-        plan["weeks"] = []
+    transfer_ready = not missing
+    conditional = any(v in {"provided", "assumed"} for v in [*evidence.values(), *sales.values()])
+    settings = Settings(
+        horizon_events=1,
+        solver_time_limit_seconds=15,
+        max_transfers_this_event=max_transfers,
+        max_additional_hit_points=max_hit_points,
+    )
+    comparisons = {
+        name: compare_plan(state, players, run, settings, names, transfer_ready)
+        for name, run in runs.items()
+    }
+    selected = comparisons[method]
     release = json.loads((ASSETS / "training.json").read_text())
-    manifest = ASSETS / ("position_ridge.json" if method == "position_ridge" else "training.json")
+    manifests = {
+        "position_ridge": ASSETS / "position_ridge.json",
+        "expanded_refit": ASSETS / "expanded_refit.json",
+    }
+    trained_through: dict[str, int | None] = dict.fromkeys(totals)
+    for name in (*STANDARD_FITS, "equal_mean"):
+        trained_through[name] = release["trained_through"]
+    if "position_ridge" in totals:
+        trained_through["position_ridge"] = max(
+            json.loads(manifests["position_ridge"].read_text())["training_events"]
+        )
+    if "expanded_refit" in totals:
+        trained_through["expanded_refit"] = json.loads(manifests["expanded_refit"].read_text())[
+            "trained_through"
+        ]
+    manifest = manifests.get(method, ASSETS / "training.json")
+    warnings = state.warnings + selected["warnings"]
+    if evidence["current_chip"] == "assumed":
+        warnings.append("Lineup uses the assumed chip in the squad file.")
+    if transfer_ready and conditional:
+        warnings.append(
+            "Conditional transfer scenario. Verify supplied and assumed inputs before acting."
+        )
+    used_players = {p.player_id for p in state.picks}
+    for comparison in comparisons.values():
+        plans = [comparison["plan"]]
+        if comparison["free_move"]:
+            plans.append(comparison["free_move"]["plan"])
+        for plan in plans:
+            used_players.update(plan["lineup"]["starters"] + plan["lineup"]["bench"])
     return {
-        "report_version": 2,
+        "report_version": 3,
         "model_release": {
             "season": release["season"],
-            "trained_through": release["trained_through"],
+            "trained_through": trained_through[method],
             "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+            "asset_sha256": {
+                p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(ASSETS.glob("*.json"))
+            },
         },
+        "forecast_training_through": trained_through,
         "target_deadline": next(
             (e.get("deadline_time") for e in data.get("events", []) if e["id"] == event), None
         ),
@@ -339,29 +525,45 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
                 if f"Unknown or stale selling price: {p.player_id}" in missing
             ],
         },
-        "financial_provenance": {
-            k: (
-                "unknown"
-                if getattr(state, k) is None
-                else "synthetic"
-                if state.data_mode == "demo"
-                else "user_confirmed"
-            )
-            for k in (
-                "bank_units",
-                "free_transfers_at_event_start",
-                "transfers_made_this_event",
-                "confirmed_hit_points",
-            )
+        "financial_provenance": evidence,
+        "assumed_inputs": assumptions,
+        "selling_price_provenance": sales,
+        "transfer_screen": squad.transfer_screen.model_dump()
+        if squad and squad.transfer_screen
+        else None,
+        "financial_inputs": {
+            key: (state.current_chip or "none")
+            if key == "current_chip" and state.current_chip_confirmed
+            else getattr(state, key)
+            for key in FINANCIAL_FIELDS
         },
-        "lineup_roles": lineup_roles(best.lineup, players, names),
+        "selling_price_inputs": {
+            p.player_id: {
+                "selling_price_units": p.selling_price_units,
+                "market_price_units": p.selling_price_market_units,
+            }
+            for p in state.picks
+        },
+        "transfer_status": ("conditional" if conditional else "ready")
+        if transfer_ready
+        else "blocked",
+        "planning_limits": {
+            "horizon": 1,
+            "max_transfers": max_transfers,
+            "max_hit_points": max_hit_points,
+        },
+        "snapshot": {
+            key: data.get(key)
+            for key in ("snapshot_id", "bootstrap_snapshot_id", "fixture_snapshot_id")
+        },
+        "lineup_roles": selected["lineup_roles"],
         "season": state.season,
         "gameweek": event,
         "source": state.data_mode,
         "source_cutoff": data["source_cutoff"],
         "squad_source_event": state.public_source_event,
         "ownership_confirmed": ownership_confirmed,
-        "warnings": state.warnings + rec.warnings,
+        "warnings": warnings,
         "model": method,
         "transfer_analysis": transfer_ready,
         "missing": missing,
@@ -375,14 +577,19 @@ def analyse(state, data, elements, method, freeze_store=None, ownership_confirme
         ],
         "lineups": lineups,
         "fitted_model_captains": captain_votes(lineups, names),
-        "player_names": {
-            i: names[i]
-            for i in set(best.lineup["starters"] + best.lineup["bench"])
-            | {p.player_id for p in state.picks}
-        },
+        "player_names": {i: names[i] for i in sorted(used_players)},
         "benchmark_id": freeze(freeze_store, data, totals, players) if freeze_store else None,
-        "keep_net": rec.baseline_plan.net_points if transfer_ready else None,
-        "plan": plan,
+        "keep_net": selected["keep_net"],
+        "plan": selected["plan"],
+        "free_move": selected["free_move"],
+        **(
+            {
+                "comparisons": comparisons,
+                "transfer_agreement": transfer_agreement(comparisons, names),
+            }
+            if all_models
+            else {}
+        ),
     }
 
 
@@ -399,9 +606,7 @@ def analyse_frozen(squad, data, totals, release, method):
         for name, values in totals.items()
     }
     lineup = lineups[method]
-    ownership_confirmed = (
-        not state.public_source_event and not state.previous_free_hit_event
-    ) or squad.ownership_confirmed is True
+    ownership_confirmed = ownership_is_confirmed(state, squad)
     warnings = ["Forecast, opponents and availability are as of the published snapshot."]
     if release["deadline_passed"]:
         warnings.append("The deadline has passed. This lineup is for retrospective review only.")
@@ -452,6 +657,12 @@ def analyse_frozen(squad, data, totals, release, method):
     }
 
 
+def ownership_is_confirmed(state, squad):
+    if squad is not None and squad.ownership_confirmed is not None:
+        return squad.ownership_confirmed
+    return not state.public_source_event and not state.previous_free_hit_event
+
+
 def run(args):
     squad = Squad.model_validate_json(args.squad.read_bytes()) if args.squad else None
     if frozen := getattr(args, "frozen", None):
@@ -468,6 +679,7 @@ def run(args):
                 "players": data["players"],
             }
         return analyse_frozen(squad, data, totals, release, args.model)
+    live_deadline = None
     store = Store("sqlite:///:memory:") if args.demo else Store()
     if args.demo:
         state = demo(store)
@@ -506,7 +718,8 @@ def run(args):
             raise ValueError("Official season or next deadline unavailable. Refresh the catalogue.")
         if utc(first["deadline_time"]).year != 2026 or deadline["id"] <= 12:
             raise ValueError("Released fits support 2026/27 forecasts after GW12")
-        if datetime.now(UTC) >= utc(deadline["deadline_time"]):
+        live_deadline = utc(deadline["deadline_time"])
+        if datetime.now(UTC) >= live_deadline:
             raise ValueError("Snapshot deadline passed. Refresh official data before planning")
         elements = boot["elements"]
     if squad:
@@ -519,13 +732,25 @@ def run(args):
         picks = json.loads(source["raw"]) if source else {}
         if picks.get("active_chip") == "freehit":
             state.previous_free_hit_event = state.public_source_event
-    ownership_confirmed = (
-        not state.public_source_event and not state.previous_free_hit_event
-    ) or bool(squad and squad.ownership_confirmed)
+    ownership_confirmed = ownership_is_confirmed(state, squad)
     report = analyse(
-        state, data, elements, args.model, store if args.freeze else None, ownership_confirmed
+        state,
+        data,
+        elements,
+        args.model,
+        store if args.freeze else None,
+        ownership_confirmed,
+        squad=squad,
+        all_models=getattr(args, "all_models", False),
+        max_transfers=getattr(args, "max_transfers", None),
+        max_hit_points=getattr(args, "max_hit_points", None) or 0,
+        allow_assumptions=getattr(args, "allow_assumptions", False),
     )
+    if live_deadline is not None and datetime.now(UTC) >= live_deadline:
+        raise ValueError("Deadline passed during analysis. Refresh official data before planning")
     report["squad_source"] = "uploaded" if squad else "demo" if args.demo else "public_deadline"
+    if live_deadline is not None:
+        report["target_deadline"] = live_deadline.isoformat()
     if not args.demo and args.team:
         # These are public historical observations, not current financial confirmations.
         if picks:
@@ -582,6 +807,28 @@ def render(report):
         )
     else:
         lines.append(f"Current lineup: {lineup['expected_points']:.2f} projected points")
+    if report.get("free_move"):
+        free = report["free_move"]["plan"]
+        label = (
+            ", ".join(f"{names[a['out']]} → {names[a['in']]}" for a in free["actions"]) or "Keep"
+        )
+        lines.append(f"No-hit single-move comparison: {label} ({free['delta_to_baseline']:+.2f})")
+    if report.get("comparisons"):
+        lines.append("Same-snapshot model comparison:")
+        for model, comparison in report["comparisons"].items():
+            candidate = comparison["plan"]
+            label = ", ".join(
+                f"{names[a['out']]} → {names[a['in']]}" for a in candidate["actions"]
+            ) or ("Keep" if report["transfer_analysis"] else "Lineup only")
+            gain = candidate["delta_to_baseline"]
+            suffix = (
+                f" ({gain:+.2f}, {candidate['incremental_hits']} added hit points)"
+                if gain is not None
+                else ""
+            )
+            lines.append(
+                f"  {model}: {label}{suffix} | captain {comparison['lineup_roles']['captain']}"
+            )
     lines.append("Captain choices for the current squad (seven fitted models):")
     for vote in report["fitted_model_captains"]:
         lines.append(f"  {vote['name']} — {', '.join(vote['models'])}")
@@ -624,6 +871,34 @@ def render(report):
     return "\n".join(lines)
 
 
+def report_revision():
+    root = Path(__file__).resolve().parents[4]
+    if not (root / ".git").exists():
+        return None
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                stderr=subprocess.DEVNULL,
+            )
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {"commit": head, "tracked_changes": dirty}
+
+
+def export_report(path, report):
+    # Open exclusively and set private permissions before writing any squad data.
+    content = json.dumps(report, indent=2, allow_nan=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(content)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -646,6 +921,25 @@ def main():
         help="Use saved forecasts and catalogue with --catalogue or --squad, without FPL access",
     )
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--all-models", action="store_true", help="Compare planning forecasts on one snapshot"
+    )
+    parser.add_argument("--max-transfers", type=int, choices=range(21), metavar="0..20")
+    parser.add_argument(
+        "--max-hit-points",
+        type=int,
+        choices=range(0, 81, 4),
+        metavar="0..80",
+        help="Cap additional hit points (default: 0)",
+    )
+    parser.add_argument(
+        "--allow-assumptions",
+        action="store_true",
+        help="Solve an explicitly assumed financial scenario",
+    )
+    parser.add_argument(
+        "--output", type=Path, metavar="NEW_FILE", help="Save private JSON without overwriting"
+    )
     parser.add_argument(
         "--freeze",
         action="store_true",
@@ -693,6 +987,13 @@ def main():
         or args.estimate_prices
     ):
         parser.error("--frozen requires --squad or --catalogue for offline lineup analysis")
+    if (args.frozen or args.catalogue) and (
+        args.all_models
+        or args.max_transfers is not None
+        or args.max_hit_points is not None
+        or args.allow_assumptions
+    ):
+        parser.error("Transfer comparison options require a live or demo squad")
     if args.estimate_prices and not args.team:
         parser.error("--estimate-prices requires --team")
     if args.save_squad and (args.squad or args.catalogue or not (args.team or args.demo)):
@@ -708,7 +1009,12 @@ def main():
             "Choose --demo, --team, or --squad. Use --demo --squad to test a synthetic upload."
         )
     try:
+        if args.output and args.output.exists():
+            raise FileExistsError(f"Report already exists: {args.output}")
         report = run(args)
+        if args.output:
+            report["revision"] = report_revision()
+            export_report(args.output, report)
     except ValidationError as exc:
         parser.exit(
             2,

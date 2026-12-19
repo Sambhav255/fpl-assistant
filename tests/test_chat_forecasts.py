@@ -26,19 +26,21 @@ COLUMNS = (
 )
 
 
-def test_gw14_chat_sheets_match_every_frozen_forecast():
-    forecast = ROOT / "evaluation/gw14-forecasts.csv"
-    receipt = json.loads((ROOT / "evaluation/gw14-receipt.json").read_text())
+@pytest.mark.parametrize("event", [14, 16])
+def test_chat_sheets_match_every_frozen_forecast(event):
+    folder = ROOT / f"forecasts/gw{event}"
+    forecast = ROOT / f"evaluation/gw{event}-forecasts.csv"
+    receipt = json.loads((ROOT / f"evaluation/gw{event}-receipt.json").read_text())
     assert hashlib.sha256(forecast.read_bytes()).hexdigest() == receipt["csv_sha256"]
     with forecast.open() as stream:
         expected = {row["player_id"]: row for row in csv.DictReader(stream)}
-    catalogue, _, _ = load_frozen(FROZEN)
+    catalogue, _, _ = load_frozen(folder)
     players = {str(row["player_id"]): row for row in catalogue["players"]}
     seen = set()
     for position, role in enumerate(
         ("goalkeepers", "defenders", "midfielders", "forwards"), 1
     ):
-        sheet = (FROZEN / f"{role}.md").read_text()
+        sheet = (folder / f"{role}.md").read_text()
         assert receipt["deadline"] in sheet and receipt["published_at"] in sheet
         table = [line for line in sheet.splitlines() if line.startswith("| ")]
         for line in table[2:]:

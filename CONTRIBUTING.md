@@ -28,3 +28,16 @@ For a new release, use the unmodified bootstrap and fixture bytes identified by 
 ```sh
 python3 scripts/render_chat_forecasts.py --forecast docs/evaluation/gw14-forecasts.csv --receipt docs/evaluation/gw14-receipt.json --bootstrap /path/to/original-bootstrap.json --fixtures /path/to/original-fixtures.json --output docs/forecasts/gw14
 ```
+
+### Build a complete release from official inputs
+
+From the project root, use the actual upcoming gameweek after all preceding results are final. The following examples show the December release commands. Existing public files are protected from repeat runs of the release builder.
+
+```sh
+uv run --locked --project backend python scripts/release_forecasts.py --event 16
+uv run --locked --project backend python scripts/research/early_points.py --event 17 --output docs/evaluation/gw17-early
+```
+
+The first command fetches bootstrap and fixtures, calculates all ten streams through the same inference function as the CLI, freezes a local benchmark and checks the CSV, catalogue, sheets and interactive rankings. The second runs an independent history-only study for the week after the next deadline. Its receipt identifies the official inputs, training targets and native checkpoint. The study currently requires single-fixture weeks. Keep early estimates separate from deadline forecasts.
+
+Run the test suite and add dated entries to [the release index](docs/forecasts/README.md) and the main README. No manager records are needed. Keep the local store and native checkpoints under ignored data paths. Neither command publishes to a remote.

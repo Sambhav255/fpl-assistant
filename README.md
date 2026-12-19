@@ -1,20 +1,30 @@
 # FPL Assistant
 
-Give your coding agent your Fantasy Premier League squad to compare seven points forecasts, choose a captain and evaluate transfers after hits.
+Compare player forecasts, select a legal lineup and evaluate transfers after hits. Run locally with a terminal or open the saved player rankings in a browser.
 
-**Starting from a clone?** For “run this” or gameweek planning, follow the [FPL Planner skill](.agents/skills/fpl-planner/SKILL.md). Start with the manager’s team ID, official Points link or supplied squad. The published forecast can also drive a legal lineup offline when the official FPL host is inaccessible. [Offline squad lineup](#offline-squad-lineup)
+**[GW16 interactive rankings](docs/forecasts/gw16/rankings.html)** · [Early GW17 estimates](docs/evaluation/gw17-early/README.md) · [Forecast archive](docs/forecasts/README.md) · [GW14 results](docs/evaluation/gw14-results.md)
+
+## Rank players without a team ID
+
+Download the HTML rankings and open the file locally to filter all 683 players by club, price, position or status. For terminal use, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run from the project root.
+
+```sh
+uv run --no-dev --locked --project backend fpl-assistant --rankings --position MID --max-price 6.5 --limit 10
+```
+
+This fetches the live player pool. Add `--frozen docs/forecasts/gw16` to inspect the saved GW16 release offline. Add `--model equal_mean` to rank by the seven-model mean or `--json` to get structured results. The default shows 20 players. Prices are market prices in millions. Spread is the highest minus lowest estimate across the seven fits. Check flagged players before making a decision.
 
 ## Compare players in ChatGPT
 
-A chat with browsing can read the saved forecasts directly from GitHub. Pick a position and paste its page link with your question. A screenshot or the players’ names and clubs is enough for a comparison.
+The full GW16 release was issued on 19 December 2026 at 07:44 UTC for the 11:00 UTC deadline. Each position sheet has ten estimates per player.
 
-**2026/27 GW14** · Forecast issued December 3 at 00:13 UTC · Deadline December 5 at 11:00 UTC
+[Goalkeepers](docs/forecasts/gw16/goalkeepers.md) · [Defenders](docs/forecasts/gw16/defenders.md) · [Midfielders](docs/forecasts/gw16/midfielders.md) · [Forwards](docs/forecasts/gw16/forwards.md)
 
-[Goalkeepers](docs/forecasts/gw14/goalkeepers.md) · [Defenders](docs/forecasts/gw14/defenders.md) · [Midfielders](docs/forecasts/gw14/midfielders.md) · [Forwards](docs/forecasts/gw14/forwards.md)
+Attach the appropriate sheet or paste its relevant rows with the table header and ask a question like this.
 
-> Read https://raw.githubusercontent.com/Sambhav255/fpl-assistant/main/docs/forecasts/gw14/forwards.md and compare Haaland and Evanilson for GW14 captain. Give their expanded-ridge points and seven-model means. Which models disagree? Use the saved forecast date in your answer.
+> Compare Haaland and Evanilson for GW16 captain. Give their expanded-ridge points and seven-model means. Which models disagree? Include the forecast date.
 
-For that decision, expanded ridge projects **4.87** for Haaland and **4.69** for Evanilson before the captain multiplier. The seven-model mean favors Evanilson **4.72 to 4.56**. If the chat cannot open a page, paste the table header and the relevant player rows. Check the target gameweek each time. A later injury or lineup update requires a newer forecast. [Original forecasts](docs/evaluation/gw14-forecasts.csv) · [Release receipt](docs/evaluation/gw14-receipt.json)
+Expanded ridge projects **5.27** for Haaland and **3.99** for Evanilson before captaincy. Their seven-fit means are **4.66** and **4.08**. The [full CSV](docs/evaluation/gw16-forecasts.csv) and [receipt](docs/evaluation/gw16-receipt.json) preserve the forecasts and source hashes. The separate GW17 research forecast uses results through GW15 and omits fixtures and team news.
 
 The sheets use readable labels for the CSV columns. Expanded ridge is `enriched`, Small ridge is `calibrated`, Seven-fit mean is `equal_mean`, and FPL xP is `official`. See the [complete column mapping](scripts/render_chat_forecasts.py).
 
@@ -53,7 +63,7 @@ Run every available planning forecast on one fresh official snapshot. This examp
 ```sh
 uv run --no-dev --locked --project backend fpl-assistant \
   --squad data/my-team.json --all-models --max-transfers 2 \
-  --max-hit-points 0 --json --output data/gw14-comparison.json
+  --max-hit-points 0 --json --output data/gameweek-comparison.json
 ```
 
 The default is zero additional hit points. Use a positive `--max-hit-points` only when you want to evaluate a paid move. The report gives Keep, the best plan found within your limits, and the best no-hit option with up to one new move, including Keep. Each gain is measured against that forecast’s own Keep score. The planner is bounded to one gameweek and omits expected autosubs and vice fallback. For consensus, read `transfer_agreement`, which counts the seven standard fits. The JSON also records the deadline, snapshot, assumptions, asset checksums and the checkout revision when available.
@@ -63,11 +73,11 @@ The default is zero additional hit points. Use a positive `--max-hit-points` onl
 If the official FPL host is inaccessible, match all 15 players using the saved catalogue for the requested season and gameweek. Match by official player ID or exact name, club and position. Resolve any remaining duplicates by ID. Save the IDs in an ignored local file using the [squad format](docs/squad.md).
 
 ```sh
-uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw14 --catalogue
-uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw14 --squad data/my-team.json --json
+uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw16 --catalogue
+uv run --no-dev --locked --project backend fpl-assistant --frozen docs/forecasts/gw16 --squad data/my-team.json --json
 ```
 
-The offline run selects a legal XI, captain, vice and bench using the published forecast. It uses the market prices, fixture schedule and availability captured for that release. Transfer comparisons require the live catalogue and confirmed personal finances. After the deadline, the frozen result is for retrospective review. Refresh through the live command before acting on new team news. [GW14 catalogue](docs/forecasts/gw14/catalogue.json)
+The offline run selects a legal XI, captain, vice and bench using the published forecast. It uses the market prices, fixture schedule and availability captured for that release. Transfer comparisons require the live catalogue and confirmed personal finances. After the deadline, the frozen result is for retrospective review. Refresh through the live command before acting on new team news. [GW16 catalogue](docs/forecasts/gw16/catalogue.json)
 
 ## Offline demo
 
@@ -79,7 +89,7 @@ uv run --no-dev --locked --project backend fpl-assistant --demo
 
 ### Actual synthetic result
 
-Checked on 3 December 2026. The selected expanded-ridge plan makes one transfer and captains **Synthetic Player 30**; the current-squad captain votes split like this:
+Checked on 19 December 2026. The selected expanded-ridge plan captains **Synthetic Player 30**; the current-squad captain votes split like this:
 
 ```text
 Captain choices for the current squad (seven fitted models):
@@ -88,8 +98,8 @@ Captain choices for the current squad (seven fitted models):
   Synthetic Player 5 — calibrated
   Synthetic Player 8 — hist_gradient
   Synthetic Player 18 — extra_trees
-Keep 40.38 | Suggested 41.20 projected net points
-Transfer: Synthetic Player 26 → Synthetic Player 30
+Keep 40.38 | Suggested 41.89 projected net points
+No-hit single-move comparison: Synthetic Player 26 → Synthetic Player 30 (+0.82)
 ```
 
 The three votes for Synthetic Player 15 are model agreement, not calibrated probabilities. The transfer changes the selected lineup, so its captain can differ from the current-squad vote.
@@ -115,6 +125,6 @@ Extra Trees made fewer large errors on this sample. The default ridge had a smal
 
 **How does it compare with paid planners?** You can run all seven fits locally without a planner subscription, inspect their inputs and weights, and reproduce the comparison to the official forecast. We have no matched pre-deadline predictions from a paid planner to score. Captain votes measure agreement and a transfer's projected gain is a forecast. Realized strategy performance needs a separate test starting from identical squads and budgets. [Strategy evidence and comparison criteria](docs/evaluation/README.md#separate-weekly-study-and-strategy)
 
-GW13 and GW14 were both pending official finalization when checked on 3 December 2026. The public GW14 freeze contains ten estimates for 677 players; its CSV and fitted-weight hashes match [the freeze receipt](docs/evaluation/gw14-receipt.json). Scoring will be added only after official results are finalized and matched.
+On the [final GW14 results](docs/evaluation/gw14-results.md), all 677 original players matched. CatBoost led on RMSE (2.091) and expanded ridge led on MAE (1.092). Two additions to the player pool had no frozen prediction. The later refit comparison uses a different cutoff.
 
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE). Independent project for standard FPL. The license covers project software and documentation. Upstream data, dependencies and trademarks retain their respective terms.

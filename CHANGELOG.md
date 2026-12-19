@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added live, frozen and synthetic player rankings with position, price and row limits. The browser table works offline with no account.
+- Prepared a 683-player GW16 release, verified the three GW14 scorecards and saved an independent GW17 history-only forecast.
+- Added a release builder that reads the stored benchmark back before exporting the public files. The default planning model is unchanged.
+
 - Added same-snapshot transfer comparisons across all forecasts, explicit transfer and hit caps, and a no-hit single-move comparison. The default allows zero additional hit points.
 - Reports track financial evidence per field, retain screenshot observations separately from executed moves, and can be saved as private JSON.
 - Added an expanded ridge challenger trained through finalized GW13 and froze its GW14 predictions alongside the deployed ridge on identical inputs.

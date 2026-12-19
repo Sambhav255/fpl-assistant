@@ -2,6 +2,10 @@
 
 All reported errors are in FPL points per player-gameweek. Lower MAE (mean absolute error) and RMSE (root mean squared error) are better. RMSE puts more weight on larger misses.
 
+## Latest evidence
+
+[GW14 final scores](gw14-results.md) cover the original release and two later snapshots. [GW16 forecasts](gw16-forecasts.csv) and their [freeze receipt](gw16-receipt.json) cover 683 players. The [early GW17 study](gw17-early/README.md) tests a longer lead using only earlier results. Keep its scores separate from later deadline models.
+
 ## Four-week benchmark
 
 Pooling all 2,685 player-gameweeks across GW9–12 gives expanded ridge RMSE 2.0648 and MAE 1.0762. Official FPL scored 2.2015 and 1.1121. Pool MAE by weighting fold MAE by row count. For pooled RMSE, weight squared fold RMSE by row count, average and take the square root. [Released model fold scores](deadline-folds.csv)
@@ -23,7 +27,7 @@ Regulars had averaged at least 60 minutes **before** the target gameweek. GW12's
 
 ## How to read the comparison
 
-- **Retrospective, not prospective.** The GW9–12 test weeks were known when the study was designed. The scores show whether fixed procedures generalise across those earlier events; they are not a pre-registered future win. The GW14 freeze is the next prospective check.
+- **Retrospective, not prospective.** The GW9–12 test weeks were known when the study was designed. The scores show whether fixed procedures generalise across those earlier events; they are not a pre-registered future win. The [GW14 scorecard](gw14-results.md) provides a prospective check.
 - **Chronological splits.** GW9 was fit on GW6 and 7; each later test event added the previous measured event. GW8 had no matching deadline capture. The six measured training events are GW6, 7, 9, 10, 11 and 12.
 - **Training-only preprocessing.** The ridge standardisation was fit on training rows and then applied to the test rows. Tree models also fit only on those earlier rows.
 - **Deadline timing.** Features come from the official pre-deadline snapshot. Outcomes were retrieved later and are never inputs to the same prediction.
@@ -54,11 +58,11 @@ The planner checks lineup legality, transfer costs, available budget and hits. I
 
 A realized strategy comparison would need the same initial squad, finances, deadlines, hit accounting and decision rules. A claim about beating another tool would additionally need legitimately obtained predictions recorded before the same deadline with matched coverage and finalized outcomes. Neither comparison exists in this release. There is no measured victory over other public or paid planners and no rank guarantee. [Replay comparison command](../../scripts/research/compare_paper_policies.py)
 
-## Next prospective comparison
+## Archived GW14 forecast and scoring
 
-The public GW14 freeze contains ten point estimates for every one of 677 players. The receipt records the creation time, target deadline, source hashes, fitted-weight hashes and CSV digest. No manager or simulated squad is included. Compare all-player errors after official results are final. Report each method, including those that lose to official FPL. [GW14 predictions](gw14-forecasts.csv) · [Freeze receipt](gw14-receipt.json)
+The public GW14 freeze contains ten point estimates for every one of 677 players. The receipt records the creation time, target deadline, source hashes, fitted-weight hashes and CSV digest. No manager or simulated squad is included. [GW14 predictions](gw14-forecasts.csv) · [Freeze receipt](gw14-receipt.json)
 
-**Finalization check, 3 December 2026:** GW13 was current with `finished=false` and `data_checked=false`; GW14 was next with the same pending flags. The GW14 deadline is 5 December 2026 at 11:00 UTC. Recheck the official flags after the event, score only finalized matched outcomes, report coverage including losses, and record the scoring date before presenting any result.
+**Finality verified 19 December 2026.** All ten GW14 fixtures were complete when checked. The [scorecard](gw14-results.json) preserves player IDs, actual points, timestamps and stream errors.
 
 To capture a future forecast, add `--freeze` to a live CLI run. It stores the full player universe locally and returns a benchmark ID. On the same machine and data directory, check the result once the event finishes:
 

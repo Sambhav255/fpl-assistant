@@ -23,6 +23,7 @@ from fpl_app.agent.models import (
     position_ridge,
     predict,
 )
+from fpl_app.agent.rankings import POSITIONS, price_units, rankings, render_rankings
 from fpl_app.contracts import Fixture, ManagerState, Pick, Player, Settings
 from fpl_app.domain import readiness, select_lineup
 from fpl_app.domain.rules import select_lineup_from_totals
@@ -360,38 +361,19 @@ def compare_plan(state, players, run, settings, names, transfer_ready):
     }
 
 
-def analyse(
-    state,
-    data,
-    elements,
-    method,
-    freeze_store=None,
-    ownership_confirmed=True,
-    *,
-    squad=None,
-    all_models=False,
-    max_transfers=None,
-    max_hit_points=0,
-    allow_assumptions=False,
+def forecast_totals(
+    players, fixtures, snapshot_id, cutoff, mode, event, elements, method, all_models
 ):
-    event = state.next_event
-    players = [Player.model_validate(p) for p in data["players"]]
-    fixtures = [Fixture.model_validate(f) for f in data["fixtures"]]
-    ready = readiness(state, players)
-    if not ready["lineup_ready"]:
-        raise ValueError(", ".join(ready["errors"]))
-    baseline = baseline_run(
-        players, fixtures, state.snapshot_id, data["source_cutoff"], state.data_mode, event, 1
-    )
+    baseline = baseline_run(players, fixtures, snapshot_id, cutoff, mode, event, 1)
     if not baseline.fixtures:
         raise ValueError("No current gameweek fixtures available")
     matrix = features(elements, event)
     estimates = predict(matrix)
     if all_models or method == "position_ridge":
         estimates["position_ridge"] = position_ridge(matrix)
-    if state.data_mode == "live" and event <= 13 and method == "expanded_refit":
+    if mode == "live" and event <= 13 and method == "expanded_refit":
         raise ValueError("Expanded refit is for GW14 onward")
-    if (all_models or method == "expanded_refit") and (state.data_mode == "demo" or event > 13):
+    if (all_models or method == "expanded_refit") and (mode == "demo" or event > 13):
         estimates["expanded_refit"] = expanded_refit(matrix)
     zero = np.array([p["chance_of_playing_next_round"] == 0 for p in elements])
     estimates = {k: np.where(zero, 0, v) for k, v in estimates.items()}
@@ -413,6 +395,40 @@ def analyse(
         totals["baseline"][p.player_id] += p.expected_points
     if method not in totals:
         raise ValueError("Unknown planning model. Choose one of " + ", ".join(totals))
+    return baseline, counts, totals
+
+
+def analyse(
+    state,
+    data,
+    elements,
+    method,
+    freeze_store=None,
+    ownership_confirmed=True,
+    *,
+    squad=None,
+    all_models=False,
+    max_transfers=None,
+    max_hit_points=0,
+    allow_assumptions=False,
+):
+    event = state.next_event
+    players = [Player.model_validate(p) for p in data["players"]]
+    fixtures = [Fixture.model_validate(f) for f in data["fixtures"]]
+    ready = readiness(state, players)
+    if not ready["lineup_ready"]:
+        raise ValueError(", ".join(ready["errors"]))
+    baseline, counts, totals = forecast_totals(
+        players,
+        fixtures,
+        state.snapshot_id,
+        data["source_cutoff"],
+        state.data_mode,
+        event,
+        elements,
+        method,
+        all_models,
+    )
     names = {p.player_id: p.name for p in players}
     lineups = {}
     runs = {}
@@ -664,9 +680,12 @@ def ownership_is_confirmed(state, squad):
 
 
 def run(args):
+    ranking = getattr(args, "rankings", False)
     squad = Squad.model_validate_json(args.squad.read_bytes()) if args.squad else None
     if frozen := getattr(args, "frozen", None):
         data, totals, release = load_frozen(frozen)
+        if ranking:
+            return rankings(args, data, totals, "frozen", release=release)
         if args.catalogue:
             return {
                 "source": "frozen",
@@ -680,7 +699,7 @@ def run(args):
             }
         return analyse_frozen(squad, data, totals, release, args.model)
     live_deadline = None
-    store = Store("sqlite:///:memory:") if args.demo else Store()
+    store = Store("sqlite:///:memory:") if args.demo or ranking else Store()
     if args.demo:
         state = demo(store)
         state.warnings = ["Synthetic squad and synthetic inputs scored by the released fits."]
@@ -722,6 +741,25 @@ def run(args):
         if datetime.now(UTC) >= live_deadline:
             raise ValueError("Snapshot deadline passed. Refresh official data before planning")
         elements = boot["elements"]
+    if ranking:
+        _, _, totals = forecast_totals(
+            [Player.model_validate(p) for p in data["players"]],
+            [Fixture.model_validate(f) for f in data["fixtures"]],
+            data["snapshot_id"],
+            data["source_cutoff"],
+            data["data_mode"],
+            data["next_event"],
+            elements,
+            args.model,
+            False,
+        )
+        clubs = {} if args.demo else {t["id"]: t["short_name"] for t in boot["teams"]}
+        result = rankings(args, data, totals, "demo" if args.demo else "live", clubs=clubs)
+        if live_deadline is not None:
+            if datetime.now(UTC) >= live_deadline:
+                raise ValueError("Deadline passed during rankings. Refresh official data")
+            result["target_deadline"] = live_deadline.isoformat()
+        return result
     if squad:
         state = uploaded(squad, data)
     if not state.current_chip_confirmed:
@@ -918,7 +956,7 @@ def main():
         "--frozen",
         type=Path,
         metavar="DIRECTORY",
-        help="Use saved forecasts and catalogue with --catalogue or --squad, without FPL access",
+        help="Use saved forecasts and catalogue with --catalogue, --rankings or --squad, without FPL access",
     )
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
@@ -956,7 +994,34 @@ def main():
         action="store_true",
         help="With --team, fetch approximate selling prices from public histories for review",
     )
+    parser.add_argument("--rankings", action="store_true", help="Rank players without a squad")
+    parser.add_argument("--position", type=str.upper, choices=POSITIONS)
+    parser.add_argument(
+        "--max-price", type=price_units, metavar="MILLIONS", help="Inclusive price cap, e.g. 6.5"
+    )
+    parser.add_argument("--limit", type=int, help="Maximum ranking rows (default 20)")
     args = parser.parse_args()
+    if not args.rankings and any(
+        x is not None for x in (args.position, args.max_price, args.limit)
+    ):
+        parser.error("--position, --max-price and --limit require --rankings")
+    if args.rankings:
+        if args.limit is not None and args.limit < 1:
+            parser.error("--limit must be positive")
+        if (
+            args.team is not None
+            or args.squad
+            or args.catalogue
+            or args.freeze
+            or args.save_squad
+            or args.estimate_prices
+            or args.all_models
+            or args.max_transfers is not None
+            or args.max_hit_points is not None
+            or args.allow_assumptions
+            or (args.demo and args.frozen)
+        ):
+            parser.error("--rankings accepts one source and no squad or planning flags")
     if not any(
         (
             args.demo,
@@ -967,6 +1032,7 @@ def main():
             args.save_squad,
             args.estimate_prices,
             args.frozen,
+            args.rankings,
         )
     ):
         message = (
@@ -979,14 +1045,14 @@ def main():
         )
         return
     if args.frozen and (
-        not (args.squad or args.catalogue)
+        not (args.squad or args.catalogue or args.rankings)
         or args.team
         or args.demo
         or args.freeze
         or args.save_squad
         or args.estimate_prices
     ):
-        parser.error("--frozen requires --squad or --catalogue for offline lineup analysis")
+        parser.error("--frozen requires --squad, --rankings or --catalogue for offline analysis")
     if (args.frozen or args.catalogue) and (
         args.all_models
         or args.max_transfers is not None
@@ -1001,7 +1067,7 @@ def main():
     if args.freeze and (args.demo or args.catalogue):
         parser.error("--freeze requires a live squad or team")
     if (
-        not (args.demo or args.team or args.squad or args.catalogue)
+        not (args.demo or args.team or args.squad or args.catalogue or args.rankings)
         or (args.team and (args.squad or args.demo))
         or (args.catalogue and (args.team or args.squad or args.demo))
     ):
@@ -1036,7 +1102,13 @@ def main():
         )
     except (KeyError, ValueError, OSError) as exc:
         parser.exit(2, f"Analysis unavailable: {exc}\n")
-    print(json.dumps(report, allow_nan=False) if args.json or args.catalogue else render(report))
+    print(
+        json.dumps(report, allow_nan=False)
+        if args.json or args.catalogue
+        else render_rankings(report)
+        if args.rankings
+        else render(report)
+    )
 
 
 if __name__ == "__main__":

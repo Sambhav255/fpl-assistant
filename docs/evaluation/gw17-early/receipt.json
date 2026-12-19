@@ -1,0 +1,179 @@
+{
+  "event": 17,
+  "published_at": "2026-12-19T07:44:17.029571+00:00",
+  "deadline": "2026-12-26T11:00:00Z",
+  "benchmark_id": "f27f028a4a5be158227af13e468159554a7f559b17a179c0932233d060e83c8f",
+  "sources": [
+    {
+      "id": "a50f0d0699274097a3a1283670608b1a",
+      "resource": "bootstrap-static/",
+      "available_at": "2026-12-19T07:44:12.897590+00:00",
+      "payload_sha256": "df620933f233fe4a6ce890becbf89c23041849273edacada22e875099d9a1e35"
+    },
+    {
+      "id": "8ee77c43972e44ce86cde7ca82d0903a",
+      "resource": "fixtures/",
+      "available_at": "2026-12-19T07:44:13.034012+00:00",
+      "payload_sha256": "77098d09cc2884d3f81ad8bd6c1ae0af8624f92206bb2426ddbefd8856a9128d"
+    }
+  ],
+  "protocol": {
+    "study_id": "history-only-early-gw17-v1",
+    "last_final": 15,
+    "training_rows": 7352,
+    "training_targets": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "parameters": {
+      "iterations": 120,
+      "learning_rate": 0.065,
+      "depth": 4,
+      "random_seed": 43,
+      "thread_count": 1,
+      "allow_writing_files": false,
+      "verbose": false
+    },
+    "features": [
+      "last_minutes",
+      "last_total_points",
+      "last_starts",
+      "last_expected_goals",
+      "last_expected_assists",
+      "last_defensive_contribution",
+      "last_saves",
+      "last_bonus",
+      "last_sixty",
+      "last_played",
+      "last_coverage",
+      "four_minutes",
+      "four_total_points",
+      "four_starts",
+      "four_expected_goals",
+      "four_expected_assists",
+      "four_defensive_contribution",
+      "four_saves",
+      "four_bonus",
+      "four_sixty",
+      "four_played",
+      "four_coverage",
+      "season_minutes",
+      "season_total_points",
+      "season_starts",
+      "season_expected_goals",
+      "season_expected_assists",
+      "season_defensive_contribution",
+      "season_saves",
+      "season_bonus",
+      "season_sixty",
+      "season_played",
+      "season_coverage",
+      "pace"
+    ],
+    "script_sha256": "324bffd1d4c1efec805d7da0c2451b7c9a0d11e12eadb211f942decae55d4a5f",
+    "csv_sha256": "2a6367850dd65d7f81ac654581b489f9ff200eea2b75ffd40dcdb0d725533f67",
+    "history": [
+      {
+        "resource": "event/1/live/",
+        "id": "a1226a86ca48449ca97432a90ec18f27",
+        "payload_sha256": "d261ad0ed92dd6a473b661b3861fde6d629d0ea1adc7026b035f285039acaecd",
+        "available_at": "2026-12-19T07:44:13.138242+00:00"
+      },
+      {
+        "resource": "event/2/live/",
+        "id": "168ab7a26ac146348ff0d7a8c0578882",
+        "payload_sha256": "a7850ee17641ddd2cc87b493000c182f99f620db11d694049b9f2d6fd059e7c1",
+        "available_at": "2026-12-19T07:44:13.311448+00:00"
+      },
+      {
+        "resource": "event/3/live/",
+        "id": "05c4d882302e46adb1189d0544863f39",
+        "payload_sha256": "71695e689cb814c3c80c24b83adb0dcc1a92aae9f55b5c4bd5c712b5fdf90ab5",
+        "available_at": "2026-12-19T07:44:13.404833+00:00"
+      },
+      {
+        "resource": "event/4/live/",
+        "id": "f4f9e3ccaaea4af8a105abf1580555a0",
+        "payload_sha256": "1696dabf8386861da2b0a9d53e3536ce48d6b7e788008c007288faf476aef7a3",
+        "available_at": "2026-12-19T07:44:13.509860+00:00"
+      },
+      {
+        "resource": "event/5/live/",
+        "id": "1e502d2f44374cff8c87e1044a6635cb",
+        "payload_sha256": "afa11b34fa6f69b830820224af0c8d2e6541612be15e66c81f02a85de761826f",
+        "available_at": "2026-12-19T07:44:13.619863+00:00"
+      },
+      {
+        "resource": "event/6/live/",
+        "id": "d34c51f1cab5453ea5745faee2fedf37",
+        "payload_sha256": "1f0ef39d2407d056cc827cccd21f73b86dfc535f5fa683a11c051e9fcc951218",
+        "available_at": "2026-12-19T07:44:13.811284+00:00"
+      },
+      {
+        "resource": "event/7/live/",
+        "id": "233a5dda14474dd68495b5660ce313ff",
+        "payload_sha256": "12a434cab5aa83deb8642562e54ddd1b1573dab5f238f7adf9b6644f47888c1b",
+        "available_at": "2026-12-19T07:44:13.910399+00:00"
+      },
+      {
+        "resource": "event/8/live/",
+        "id": "fc541868d8724efea364c1aa36ac236e",
+        "payload_sha256": "a92196bf9e6dc6b3005c00f622bcc02ea1754a9055f13f56afdd213a8ecb4d01",
+        "available_at": "2026-12-19T07:44:14.008934+00:00"
+      },
+      {
+        "resource": "event/9/live/",
+        "id": "3de18d1e0f25484a8bf71af5f405905f",
+        "payload_sha256": "7ca83bd3d917fb507ab78bffe502db17679455bd31be58b95d62586cc3f694b3",
+        "available_at": "2026-12-19T07:44:14.110867+00:00"
+      },
+      {
+        "resource": "event/10/live/",
+        "id": "267bca3b8244496a9950be5188d63287",
+        "payload_sha256": "339c7619297458851ed58549f889b19ae5bdc9c6d9d0e41b16131ee687a799d0",
+        "available_at": "2026-12-19T07:44:14.315017+00:00"
+      },
+      {
+        "resource": "event/11/live/",
+        "id": "59acfba6b42a451c9ef4668cbd333339",
+        "payload_sha256": "4e334d7c8bc54ff345f6a294453c890d87d6315edcf191d341dcb4263369a207",
+        "available_at": "2026-12-19T07:44:14.409630+00:00"
+      },
+      {
+        "resource": "event/12/live/",
+        "id": "444b8118ed58467bace278611c93eebd",
+        "payload_sha256": "2f596b8cb3144873e5e94e30446b6458283251c6826183e37312b9dbf25d468f",
+        "available_at": "2026-12-19T07:44:14.507330+00:00"
+      },
+      {
+        "resource": "event/13/live/",
+        "id": "9572763355004e92bd0b5dd2f4c7f1a7",
+        "payload_sha256": "8603f7b14123f9260b73a916fac5968a4251ec1c9a6e31855b44360f4e45a5c3",
+        "available_at": "2026-12-19T07:44:14.616310+00:00"
+      },
+      {
+        "resource": "event/14/live/",
+        "id": "6c4a3bd4fb504a02ac02be6310f962fb",
+        "payload_sha256": "af96b0d941d9e98b023475d0ad09068497bfa8d69b554b0ec3a34d0fbac608a3",
+        "available_at": "2026-12-19T07:44:14.718583+00:00"
+      },
+      {
+        "resource": "event/15/live/",
+        "id": "e0c321aa982240c2a233cf771782e428",
+        "payload_sha256": "00e7589fbbc6288a2c4de2e4e7a9b394bd14e64a1990bf143a39b23891e6c429",
+        "available_at": "2026-12-19T07:44:14.881984+00:00"
+      }
+    ]
+  },
+  "origin_deadline": "2026-12-19T11:00:00Z",
+  "checkpoint_sha256": "95156f692b69351a7a9a739421ff5bdaf7aa65a465a10b565dc3b7d1d889d666"
+}

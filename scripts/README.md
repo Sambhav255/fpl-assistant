@@ -20,6 +20,10 @@ Run commands from the repository root unless a command explicitly changes direct
 | Documentation verification   | `check_docs.py` — verify local documentation links |
 
 
+## Public player forecasts
+
+See the [release workflow](../CONTRIBUTING.md#build-a-complete-release-from-official-inputs) for `release_forecasts.py` and `research/early_points.py`. The [GW14 scorer](research/score_release.py) verifies three archived cutoffs. [Release index](../docs/forecasts/README.md)
+
 ## Frozen deadline experiments
 
 Use a dedicated ignored `DATA_DIR` so research stays separate from personal app state:
